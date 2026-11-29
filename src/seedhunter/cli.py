@@ -197,8 +197,10 @@ def cmd_stats(a) -> int:
     filters = discover_filters()
     for chain, path in filters.items():
         b = __import__("seedhunter.bloom", fromlist=["Bloom"]).Bloom.load(path)
+        import math
+        fpr = (1 - math.exp(-b.k * b.count / b.n_bits)) ** b.k if b.count else 0.0
         print(f"filter {chain}: {b.count:,} addrs, {b.words.nbytes/1e6:.0f} MB, "
-              f"k={b.k}, fill={b.fill_ratio():.3f} -> fpr~{(b.fill_ratio())**b.k:.1e}")
+              f"k={b.k} -> false-positive {fpr:.1e}")
     hits = st.all_hits()
     print(f"hits: {len(hits)}")
     for phrase, chain, addr, bal, toks, src, ts in hits[:20]:
