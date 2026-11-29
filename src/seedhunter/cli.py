@@ -6,6 +6,7 @@ import glob
 import json
 import os
 import sys
+import time
 
 from . import core, generators as G, pipeline, verify
 from .store import Store
@@ -40,13 +41,15 @@ def corpus(pattern: str = "*.txt") -> list[str]:
 # ------------------------------------------------------------------- gen
 
 def cmd_gen(a) -> int:
+    import itertools
+
     st = Store(a.db)
     total = 0
-    items = []
+    lim = a.limit or 10 ** 12
 
     def add_batch(it, label):
         nonlocal total
-        n = st.add_many(it)
+        n = st.add_many(itertools.islice(it, lim))
         total += n
         print(f"  {label}: +{n:,}")
         return n
@@ -54,7 +57,7 @@ def cmd_gen(a) -> int:
     if a.patterns:
         add_batch(G.patterns(), "structural patterns")
     for tag, pat in (("quote", "quotes*.txt"), ("scripture", "scripture*.txt"),
-                     ("lyrics", "lyrics*.txt")):
+                     ("lyrics", "lyrics*.txt"), ("text", "text*.txt")):
         files = sorted(set(corpus(pat) + [p for p in a.text if tag in p]))
         if files and (a.all_text or tag in a.sources):
             add_batch(G.from_text(files, tag), f"{tag} corpus ({len(files)} files)")
@@ -87,6 +90,26 @@ def cmd_gen(a) -> int:
     return 0
 
 
+def topup(st, target: int, markov_n: int = 100_000, seed: int | None = None) -> int:
+    """Keep the phrase supply from ever running dry.
+
+    Uses a date-seeded n-gram over every corpus file, so each refill explores a
+    different slice of the same human distribution.
+    """
+    if st.counts()["pending"] >= target:
+        return 0
+    files = corpus()
+    if not files:
+        return 0
+    seed = seed if seed is not None else int(time.strftime("%Y%m%d%H"))
+    added = 0
+    for _ in range(20):
+        added += st.add_many(G.markov(files, n=markov_n, seed=seed + added))
+        if st.counts()["pending"] >= target:
+            break
+    return added
+
+
 # ------------------------------------------------------------------- run
 
 def cmd_run(a) -> int:
@@ -97,9 +120,53 @@ def cmd_run(a) -> int:
     if a.chain:
         want = set(a.chain.split(","))
         filters = {k: v for k, v in filters.items() if k in want}
+    st = Store(a.db)
+    if a.topup:
+        n = topup(st, a.topup)
+        if n:
+            print(f"topped up +{n:,} candidates")
     out = pipeline.run(a.db, filters, a.scope, a.workers, a.seconds, a.max, a.quiet)
     if a.auto_verify and out["hits"]:
         verify.verify_pending(a.db, limit=a.auto_verify)
+    return 0
+
+
+def cmd_export(a) -> int:
+    """Dump pending/latest candidates as readable phrases, in search order."""
+    st = Store(a.db)
+    rows = st.db.execute(
+        "SELECT w, source, score FROM cand WHERE status=0 ORDER BY score DESC, id LIMIT ?",
+        (a.n,)).fetchall()
+    out = []
+    wl = core.wordlist()
+    for wblob, source, score in rows:
+        from .store import unpack
+        out.append(f"{score:.3f}\t{source}\t" + " ".join(wl[i] for i in unpack(wblob)))
+    text = "\n".join(out)
+    if a.out:
+        with open(a.out, "w", encoding="utf-8") as fh:
+            fh.write(text + "\n")
+        print(f"wrote {len(out)} phrases -> {a.out}")
+    else:
+        print(text)
+    return 0
+
+
+def cmd_coverage(a) -> int:
+    """What this bot can and cannot find."""
+    print("""SUPPORTED (one engine, standard BIP39 + BIP32 — wallet brand does
+not matter, only the standard does):
+  MetaMask, Trust Wallet, Ledger, Trezor, Exodus, Atomic, Coinomi, imToken,
+  TokenPocket, SafePal, MathWallet, BlueWallet, Electrum v2, Bitcoin Core HD,
+  Guarda, BitPay, Mycelium(SegWit), Wallet of Satoshi
+  chains: BTC 44'/49'/84', ETH 60', LTC 2', DOGE 3', TRX 195'
+  wordlists: BIP39 en (2048), Electrum v1 (1626), Monero legacy (1626), SLIP-39 (1024)
+
+NOT COVERED (different scheme, needs another engine):
+  Solana/Phantom (ed25519 SLIP-0010 501'), Monero 25-word, SLIP-39 Shamir,
+  legacy Electrum v1 derivation, Bitcoin Core wallet.dat (password, not phrase),
+  Multibit, 2FA/Passphrase-encrypted exchange accounts
+""")
     return 0
 
 
@@ -208,6 +275,7 @@ def main(argv=None) -> int:
     g.add_argument("--mine", action="store_true")
     g.add_argument("--mine-pastes", type=int, default=60)
     g.add_argument("--mut-depth", type=int, default=2)
+    g.add_argument("--limit", type=int, default=0, help="max candidates per source")
     g.set_defaults(func=cmd_gen)
 
     r = sub.add_parser("run", help="run the search")
@@ -217,8 +285,18 @@ def main(argv=None) -> int:
     r.add_argument("--seconds", type=int, default=0)
     r.add_argument("--max", type=int, default=0)
     r.add_argument("--quiet", action="store_true")
+    r.add_argument("--topup", type=int, default=0,
+                   help="generate more candidates if pending drops below N")
     r.add_argument("--auto-verify", type=int, default=0, metavar="N")
     r.set_defaults(func=cmd_run)
+
+    e = sub.add_parser("export", help="print the next N candidates as phrases")
+    e.add_argument("-n", type=int, default=100)
+    e.add_argument("--out")
+    e.set_defaults(func=cmd_export)
+
+    cv = sub.add_parser("coverage", help="what this bot can and cannot find")
+    cv.set_defaults(func=cmd_coverage)
 
     v = sub.add_parser("verify", help="verify pending bloom hits")
     v.add_argument("--limit", type=int, default=20)

@@ -1,81 +1,99 @@
 #!/usr/bin/env bash
-# Fetch the big corpora. Every source is optional: a failure just prints and moves on.
-# Output: data/corpus/*.txt (the generators read data/corpus by glob).
+# Fetch real corpora. Verified URLs (Blockchair/Gutenberg are rate limited from
+# some IPs, GitHub raw works). Each source is optional.
 set -u
 cd "$(dirname "$0")/.." || exit 1
 mkdir -p data/corpus
 UA="Mozilla/5.0"
+FAIL=0
 
-get () {  # get <url> <outfile> [min_bytes]
-  local url="$1" out="$2" min="${3:-1000}"
+get () {  # get <url> <out> [min_bytes]
+  local url="$1" out="$2" min="${3:-1000}" sz
   if [ -s "$out" ] && [ "$(wc -c <"$out")" -ge "$min" ]; then
-    echo "  have  $(basename "$out")  $(wc -c <"$out") bytes"; return 0
+    echo "  have   $(basename "$out")  $(( $(wc -c <"$out") / 1024 )) KB"; return 0
   fi
-  echo "  fetch $(basename "$out") ..."
-  if curl -sL --max-time 1800 -A "$UA" "$url" -o "$out"; then
-    local sz; sz=$(wc -c <"$out" 2>/dev/null || echo 0)
-    if [ "$sz" -ge "$min" ]; then echo "  ok    $(basename "$out")  $sz bytes"
-    else echo "  SMALL $(basename "$out") $sz bytes"; rm -f "$out"; fi
+  printf "  fetch  %-16s ... " "$(basename "$out")"
+  if curl -sL --max-time 2400 -A "$UA" "$url" -o "$out.part"; then
+    sz=$(wc -c <"$out.part" 2>/dev/null || echo 0)
+    if [ "$sz" -ge "$min" ]; then mv "$out.part" "$out"; echo "$(( sz / 1024 )) KB"
+    else rm -f "$out.part"; echo "SMALL($sz) -- skipped"; FAIL=$((FAIL+1)); fi
   else
-    echo "  FAIL  $url"; rm -f "$out"
+    rm -f "$out.part"; echo "FAIL -- skipped"; FAIL=$((FAIL+1))
   fi
 }
 
-echo "[1] quotes"
+echo "[1] leaked passwords (RockYou, 14.3M)"
+get "https://github.com/brannondorsey/naive-hashcat/releases/download/data/rockyou.txt" \
+    data/corpus/rockyou.txt 100000000
+
+echo "[2] English word list (markov prior + repair dictionary)"
+get "https://raw.githubusercontent.com/dwyl/english-words/master/words_alpha.txt" \
+    data/corpus/words_alpha.txt 1000000
+
+echo "[3] quotes (7 MB json)"
 get "https://raw.githubusercontent.com/JamesFT/Database-Quotes-JSON/master/quotes.json" \
     data/corpus/raw_quotes.json 100000
 
-echo "[2] scripture (Gutenberg: Bible / Gita / Quran)"
-get "https://www.gutenberg.org/cache/epub/10/pg10.txt"    data/corpus/raw_bible.txt  1000000
-get "https://www.gutenberg.org/cache/epub/2388/pg2388.txt" data/corpus/raw_gita.txt   100000
-get "https://www.gutenberg.org/cache/epub/2800/pg2800.txt" data/corpus/raw_quran.txt  100000
+echo "[4] scripture: King James Bible"
+get "https://raw.githubusercontent.com/thiagobodruk/bible/master/json/en_kjv.json" \
+    data/corpus/raw_bible.json 1000000
 
-echo "[3] leaked passwords (RockYou)"
-get "https://raw.githubusercontent.com/brannondorsey/naive-hashcat/master/rockyou.txt" \
-    data/corpus/rockyou.txt 50000000
+echo "[5] scripture: Bhagavad Gita (verse data)"
+get "https://raw.githubusercontent.com/gita/gita/main/data/verse.json" \
+    data/corpus/raw_gita.json 100000
 
-echo "[4] English word corpus for the markov prior (Gutenberg: Moby Dick + Sherlock)"
-get "https://www.gutenberg.org/cache/epub/2701/pg2701.txt" data/corpus/raw_novel1.txt 500000
-get "https://www.gutenberg.org/cache/epub/1661/pg1661.txt" data/corpus/raw_novel2.txt 300000
-
-echo "[5] normalize raw -> generator-ready text"
+echo "[6] normalize"
 export PYTHONPATH=src
 python - <<'PY'
-import json, os, re, glob
+import json, os, re
 C = "data/corpus"
 
-def w(name, lines):
+def write(name, lines):
     with open(os.path.join(C, name), "w", encoding="utf-8") as fh:
         fh.write("\n".join(lines))
     print(f"  wrote {name}: {len(lines):,} lines")
 
-# quotes.json -> one quote per line
 p = os.path.join(C, "raw_quotes.json")
 if os.path.exists(p):
     try:
-        data = json.load(open(p, encoding="utf-8", errors="ignore"))
-        qs = [d.get("quote", "").replace("\n", " ") for d in data if d.get("quote")]
-        w("quotes_big.txt", qs)
+        qs = [d.get("quoteText", d.get("quote", "")).replace("\n", " ")
+              for d in json.load(open(p, encoding="utf-8", errors="ignore")) if d.get("quoteText") or d.get("quote")]
+        write("quotes_big.txt", qs)
     except Exception as e:
-        print("  quotes parse failed:", e)
+        print("  quotes:", e)
 
-# gutenberg plaintext -> sentence-per-line
-def sentences(src, dst, limit=400_000):
-    if not os.path.exists(os.path.join(C, src)):
-        return
-    txt = open(os.path.join(C, src), encoding="utf-8", errors="ignore").read()
-    txt = re.sub(r"\s+", " ", txt)
-    parts = re.split(r"(?<=[.!?])\s+", txt)
-    parts = [s.strip() for s in parts if 40 <= len(s) <= 300]
-    w(dst, parts[:limit])
+p = os.path.join(C, "raw_bible.json")
+if os.path.exists(p):
+    try:
+        data = json.load(open(p, encoding="utf-8", errors="ignore"))
+        verses = []
+        for book in data:
+            for ch in book.get("chapters", []):
+                parts = ch if isinstance(ch, list) else [ch]
+                verses.extend([v.strip() for v in parts if isinstance(v, str) and v.strip()])
+        write("scripture_bible.txt", verses)
+    except Exception as e:
+        print("  bible:", e)
 
-sentences("raw_bible.txt", "scripture_bible.txt")
-sentences("raw_gita.txt", "scripture_gita.txt")
-sentences("raw_quran.txt", "scripture_quran.txt")
-sentences("raw_novel1.txt", "text_novel1.txt")
-sentences("raw_novel2.txt", "text_novel2.txt")
+p = os.path.join(C, "raw_gita.json")
+if os.path.exists(p):
+    try:
+        data = json.load(open(p, encoding="utf-8", errors="ignore"))
+        out = []
+        def walk(o):
+            if isinstance(o, dict):
+                for v in o.values(): walk(v)
+            elif isinstance(o, list):
+                for v in o: walk(v)
+            elif isinstance(o, str) and 30 <= len(o) <= 400:
+                out.append(o.replace("\n", " ").strip())
+        walk(data)
+        write("scripture_gita.txt", out)
+    except Exception as e:
+        print("  gita:", e)
 PY
 
-echo "[6] sizes"
-ls -la data/corpus/*.txt | awk '{printf "  %-28s %8.1f MB\n", $9, $5/1048576}'
-du -sh data/corpus
+echo "[7] corpus inventory"
+ls -la data/corpus/*.txt 2>/dev/null | awk '{printf "  %-30s %8.1f MB\n", $9, $5/1048576}'
+du -sh data/corpus | sed 's/^/  total: /'
+echo "  sources failed: $FAIL (safe to ignore)"

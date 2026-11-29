@@ -54,11 +54,12 @@ def _prefix(name: str = "bip39") -> dict[str, int]:
     return out
 
 
-def normalise_word(raw: str, name: str = "bip39") -> int | None:
+def normalise_word(raw: str, name: str = "bip39", fuzzy: bool = True) -> int | None:
     """Map any human spelling to a wordlist index: exact -> prefix -> fuzzy.
 
     Handles: case, punctuation, plurals, -ing/-ed, British/US spellings,
     common typos (1 edit), and 4-letter abbreviations that real wallets accept.
+    fuzzy=False skips the edit-distance pass (10-50x faster on huge corpora).
     """
     w = "".join(ch for ch in raw.lower().strip() if ch.isalpha())
     if not w:
@@ -75,6 +76,8 @@ def normalise_word(raw: str, name: str = "bip39") -> int | None:
     for cand in (w[:-1], w[:-2], w[:-3], w + "e", w + "s", w + "y", w[:-1] + "y"):
         if cand in idx:
             return idx[cand]
+    if not fuzzy:
+        return None
     # typo tolerance: edit distance only inside cheap prefix buckets (not 2048 x lev)
     best, best_d = None, 3
     for plen in (3, 2):

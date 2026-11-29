@@ -11,6 +11,7 @@ Sources are rated by how a HUMAN actually produces a mnemonic, in order:
 """
 from __future__ import annotations
 
+import bisect
 import itertools
 import os
 import random
@@ -86,13 +87,22 @@ STOP = set("the a an and or of to in is are was were it its for with on at by fr
 
 # --------------------------------------------------------------- utilities
 
-def _map_words(text: str) -> list[int]:
+_MAPCACHE: dict[str, int | None] = {}
+_MISS = object()
+
+
+def _map_words(text: str, fuzzy: bool = False) -> list[int]:
     out = []
+    cache = _MAPCACHE
     for raw in re.findall(r"[A-Za-z]+", text):
         low = raw.lower()
         if low in STOP:
             continue
-        i = core.normalise_word(low, WORD)
+        key = low if fuzzy else "~" + low
+        i = cache.get(key, _MISS)
+        if i is _MISS:
+            i = core.normalise_word(low, WORD, fuzzy=fuzzy)
+            cache[key] = i
         if i is not None:
             out.append(i)
     return out
@@ -139,7 +149,7 @@ def _stream(paths: Iterable[str]) -> Iterator[int]:
                 yield from _map_words(line)
 
 
-def from_text(paths: Iterable[str], source: str, stride: int = 1,
+def from_text(paths: Iterable[str], source: str, stride: int = 6,
               full_repair: bool = False) -> Iterator[tuple[tuple[int, ...], str, float]]:
     """G2/G3/G8: corpus text -> 12 wordlist tokens, plus 11-word + checksum repair.
 
@@ -277,28 +287,32 @@ def patterns(count_cap: int = 2048) -> Iterator[tuple[tuple[int, ...], str, floa
     yield tuple(MAP[w] for w in words), "pattern", score
 
 
-def from_breach(paths: Iterable[str], min_tokens: int = 1) -> Iterator[tuple[tuple[int, ...], str, float]]:
+def from_breach(paths: Iterable[str], min_tokens: int = 1, max_lines: int = 3_000_000,
+                markov_n: int = 20_000) -> Iterator[tuple[tuple[int, ...], str, float]]:
     """G4: leaked password lists -> wordlist tokens.
 
     Passwords are short, so adjacency inside one password is not enough: we take
     the password word-stream as a unigram/bigram prior (markov) AND keep the
-    direct windows for multi-word passphrases.
+    direct windows for multi-word passphrases. max_lines keeps a 14M-line
+    RockYou from turning into a 20-minute generation step.
     """
     score = SOURCE_SCORE["breach"]
     for p in paths:
         with open(p, encoding="utf-8", errors="ignore") as fh:
-            for line in fh:
+            for n, line in enumerate(fh):
+                if n >= max_lines:
+                    break
                 toks = _map_words(line)
                 for w in _windows(toks, 12, 1):
                     yield w, "breach", score
                 for w in _windows(toks, 11, 1):
                     yield tuple(list(w) + [core.repair_last_word(w)]), "breach", score + 0.01
-    for item in markov(paths, order=2, n=20_000):
+    for item in markov(paths, order=2, n=markov_n, max_tokens=min(1_500_000, max_lines)):
         yield item[0], "breach", item[2] - 0.05
 
 
 def markov(paths: Iterable[str], order: int = 2, n: int = 200_000,
-           seed: int = 0) -> Iterator[tuple[tuple[int, ...], str, float]]:
+           seed: int = 0, max_tokens: int = 4_000_000) -> Iterator[tuple[tuple[int, ...], str, float]]:
     """G10: word n-gram over a corpus restricted to the wordlist (human-shaped, wide)."""
     rng = random.Random(seed)
     trans: dict[tuple[int, ...], Counter] = defaultdict(Counter)
@@ -309,6 +323,8 @@ def markov(paths: Iterable[str], order: int = 2, n: int = 200_000,
         with open(p, encoding="utf-8", errors="ignore") as fh:
             for line in fh:
                 flat.extend(_map_words(line))
+                if len(flat) >= max_tokens:
+                    break
         if len(flat) < order + 1:
             continue
         uni.update(flat)
@@ -318,6 +334,11 @@ def markov(paths: Iterable[str], order: int = 2, n: int = 200_000,
     if not trans or not uni:
         return
     vocab, vweights = list(uni), list(uni.values())
+    cum: list[int] = []
+    acc = 0
+    for w in vweights:
+        acc += w
+        cum.append(acc)
     score = SOURCE_SCORE["markov"]
     eps = 0.12  # exploration: without this a small corpus collapses to one phrase
     for _ in range(n):
@@ -328,7 +349,9 @@ def markov(paths: Iterable[str], order: int = 2, n: int = 200_000,
                 pool = list(nxt)
                 seq.append(rng.choices(pool, list(nxt.values()))[0])
             else:
-                seq.append(rng.choices(vocab, vweights)[0])
+                # bisect on precomputed cum_weights: O(log n) instead of O(n),
+                # which is the difference between 125/s and 5000/s on RockYou.
+                seq.append(vocab[bisect.bisect_right(cum, rng.random() * acc)])
         seq = seq[:11]
         yield tuple(seq + [core.repair_last_word(seq)]), "markov", score
 
