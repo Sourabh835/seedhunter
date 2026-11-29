@@ -39,8 +39,21 @@ def discover_filters() -> dict[str, str]:
     return {k: v[1] for k, v in best.items()}
 
 
-def corpus(pattern: str = "*.txt") -> list[str]:
-    return sorted(glob.glob(os.path.join(CORPUS, pattern)))
+def corpus(pattern: str = "*.txt", max_mb: int = 20) -> list[str]:
+    """Corpus files for the text generators.
+
+    Skips very large files (RockYou, 133 MB) — that one is read by the breach
+    generator, and letting the n-gram re-read it makes every refill 40x slower.
+    """
+    out = []
+    for p in sorted(glob.glob(os.path.join(CORPUS, pattern))):
+        try:
+            if os.path.getsize(p) > max_mb * 1024 * 1024:
+                continue
+        except OSError:
+            continue
+        out.append(p)
+    return out
 
 
 # ------------------------------------------------------------------- gen
