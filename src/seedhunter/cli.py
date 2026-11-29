@@ -18,10 +18,12 @@ CORPUS = os.path.join(BASE, "data", "corpus")
 
 
 def discover_filters() -> dict[str, str]:
-    out = {}
-    keep_canary = bool(os.environ.get("SEEDHUNTER_INCLUDE_CANARY"))
+    """One filter per chain: the biggest wins, so test filters can never shadow
+    the real one (btc_funded = 57M addresses, not a 9-address test file)."""
+    best: dict[str, tuple[int, str]] = {}
     for p in sorted(glob.glob(os.path.join(FILTER_DIR, "*.npy"))):
-        if not keep_canary and "canary" in os.path.basename(p):
+        base = os.path.basename(p)
+        if any(t in base for t in ("canary", "nofn")) and not os.environ.get("SEEDHUNTER_INCLUDE_TEST"):
             continue
         meta_path = p + ".json"
         if not os.path.exists(meta_path):
@@ -29,9 +31,12 @@ def discover_filters() -> dict[str, str]:
         with open(meta_path, encoding="utf-8") as fh:
             meta = json.load(fh)
         chain = meta.get("chain")
-        if chain:
-            out[chain] = p
-    return out
+        if not chain:
+            continue
+        count = int(meta.get("count") or 0)
+        if chain not in best or count > best[chain][0]:
+            best[chain] = (count, p)
+    return {k: v[1] for k, v in best.items()}
 
 
 def corpus(pattern: str = "*.txt") -> list[str]:
