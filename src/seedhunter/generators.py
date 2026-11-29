@@ -288,7 +288,7 @@ def patterns(count_cap: int = 2048) -> Iterator[tuple[tuple[int, ...], str, floa
 
 
 def from_breach(paths: Iterable[str], min_tokens: int = 1, max_lines: int = 3_000_000,
-                markov_n: int = 20_000) -> Iterator[tuple[tuple[int, ...], str, float]]:
+                markov_n: int = 120_000) -> Iterator[tuple[tuple[int, ...], str, float]]:
     """G4: leaked password lists -> wordlist tokens.
 
     Passwords are short, so adjacency inside one password is not enough: we take
@@ -307,7 +307,7 @@ def from_breach(paths: Iterable[str], min_tokens: int = 1, max_lines: int = 3_00
                     yield w, "breach", score
                 for w in _windows(toks, 11, 1):
                     yield tuple(list(w) + [core.repair_last_word(w)]), "breach", score + 0.01
-    for item in markov(paths, order=2, n=markov_n, max_tokens=min(1_500_000, max_lines)):
+    for item in markov(paths, order=1, n=markov_n, max_tokens=min(1_500_000, max_lines)):
         yield item[0], "breach", item[2] - 0.05
 
 
