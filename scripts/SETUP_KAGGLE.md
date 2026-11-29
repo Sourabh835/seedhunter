@@ -7,7 +7,25 @@ jaati hai (aur build ke waqt ~250 MB RAM). Laptop pe 5.9 GB free tha, kaam ho ga
 
 ---
 
-## 0. Ek baar laptop par: sab kuch ek zip mein
+## 0. Sabse tez tareeka (kuch upload nahi karna)
+
+Repo private hai aur filter GitHub Release par hai — bas ye 3 cell chalao:
+
+```python
+TOK = "ghp_..."          # GitHub token
+!pip -q install coincurve pycryptodome
+!git clone https://{TOK}@github.com/Sourabh835/seedhunter.git /content/sh
+%cd /content/sh
+!mkdir -p data/filters
+!curl -sL -H "Authorization: token {TOK}" -o data/filters/btc_funded.npy \
+   "https://api.github.com/repos/Sourabh835/seedhunter/releases/assets/809235380"
+!curl -sL -H "Authorization: token {TOK}" -o data/filters/btc_funded.npy.json \
+   "https://api.github.com/repos/Sourabh835/seedhunter/releases/assets/809236480"
+```
+
+---
+
+## 0b. Manual upload (agar upar wala fail ho)
 
 ```bash
 cd ~/wallet-brute
