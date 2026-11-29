@@ -1,0 +1,13 @@
+__pycache__/
+*.pyc
+runtime/
+*.db
+*.db-wal
+*.db-shm
+data/filters/*.npy
+data/filters/*.npy.json
+data/corpus/raw_*.txt
+data/corpus/rockyou.txt
+seedhunter.zip
+/kaggle/
+.env

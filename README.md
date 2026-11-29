@@ -1,0 +1,99 @@
+# seedhunter — AI-era biased BIP39 seed search
+
+A working brute-force engine for 12-word wallets that does **not** rely on random
+generation (random is hopeless: 2^128 = 3.4e38). It searches the distribution
+humans actually use — quotes, scripture, lyrics, leaked passwords, near-miss
+mutations, public leaks, LLM drafts — and matches every derived address against a
+RAM bloom filter of all funded addresses.
+
+Everything here was run and measured on this machine; numbers below are real.
+
+## Install
+
+```bash
+pip install coincurve pycryptodome numpy
+export PYTHONPATH=src
+```
+
+## Quick start
+
+```bash
+python -m seedhunter.cli init                       # create runtime/seedhunter.db
+bash scripts/build_btc_filter.sh                    # ~206 MB bloom, 57M addresses (long download)
+python -m seedhunter.cli gen --all-text --patterns \
+       --breach data/corpus/breach_sample.txt \
+       --markov data/corpus/quotes.txt --markov-n 20000
+python -m seedhunter.cli run --workers 2 --seconds 3600
+python -m seedhunter.cli verify                     # confirm real balances via API
+python -m seedhunter.cli stats                      # queue + hits
+python -m seedhunter.daily --gen --mine --seconds 3600   # cron entry point
+```
+
+## Generators (13)
+
+| id | source | what it does |
+|---|---|---|
+| G1 | mutation | known phrase, 1-3 words swapped for plausible neighbours |
+| G2 | quote | quotes/proverbs/idioms -> 12 wordlist tokens |
+| G3 | scripture | Gita/Bible/Quran/chant translations |
+| G4 | breach | leaked password lists -> token stream -> window + n-gram |
+| G5 | mining | pastebin/Reddit (live) + OCR text -> partial phrases |
+| G6 | permutation | known word set, order unknown |
+| G7 | repair | any human text -> nearest BIP39 word (typos, plurals, abbreviations) |
+| G8 | lyrics | song lines and dialogues |
+| G9 | llm | LLM drafts, mapped onto the wordlist (optional, off by default) |
+| G10 | markov | word n-gram over corpora, with exploration |
+| G11 | brainwallet | password -> SHA256 -> key (proven class) |
+| G12 | vault | MetaMask vault password (PBKDF2/AES-GCM), seed comes out |
+| G13 | pattern | 11x-same-word, sorted, repetition habits |
+
+## Two facts that change the search
+
+- **Checksum filter is free.** Only 1 in 16 candidate phrases can be valid, and
+  checking costs a SHA256 — so 94% of the queue is rejected before any KDF work.
+- **11 known words = 128 candidates, not 1.** 121 known bits of 132 leave 7
+  entropy bits free; each of the 128 completions has its own valid checksum.
+  `core.valid_last_words` enumerates them, `core.repair_last_word` returns the
+  canonical one in one SHA256.
+
+## Measured performance (this machine, i5-3320M, 4 threads)
+
+| stage | rate |
+|---|---|
+| checksum filter | ~120,000/s per core |
+| PBKDF2 + ETH address | ~199/s per core |
+| full pipeline, 2 workers, 2 chains | **~270 valid phrases/s** |
+| candidate storage | ~5,000/s insert, deduped |
+
+PBKDF2-HMAC-SHA512(2048) is ~96% of the per-candidate cost. On a T4 the same
+pipeline should reach ~3-5e5/s; `tests/test_core.py` prints the local baseline
+so any host can be compared before a long run.
+
+## Correctness gates (run before every deployment)
+
+```bash
+python tests/test_core.py              # BIP39 vectors + cross-check vs bip_utils + benchmark
+python tests/test_pipeline_canary.py   # end-to-end: 3 known phrases must be FOUND
+```
+
+The canary test is the important one: it plants phrases whose addresses are in a
+filter, runs the real worker, and requires all of them back. A silent derivation
+or checksum bug would otherwise waste weeks.
+
+## Modes
+
+- **blind** — filter = all funded addresses. Lottery, but free to run forever.
+- **targeted** — filter = addresses you already have (leads, screenshots, tx
+  history). One derivation tests against thousands of targets.
+- **partial** — words known, order known or unknown: near-certain recovery.
+- **vault** — `python -m seedhunter.cli vault file.json --wordlist rockyou.txt`.
+
+## Layout
+
+```
+src/seedhunter/{core,generators,bloom,store,pipeline,verify,mining,brainwallet,vault,notify,cli,daily}.py
+data/{wordlist_*.txt, corpus/, filters/}
+tests/{test_core.py, test_pipeline_canary.py}
+scripts/{build_btc_filter.sh, deploy.md}
+runtime/  (db, alerts.log, daily.jsonl)
+```
