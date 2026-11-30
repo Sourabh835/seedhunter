@@ -197,11 +197,29 @@ def cmd_verify(a) -> int:
 
 def cmd_notify(a) -> int:
     from . import notify
+
+    if getattr(a, "find_chat", False):
+        cid, who = notify.find_chat(a.token)
+        if cid:
+            notify.save_cfg({"telegram_chat_id": cid})
+            print(f"found chat_id {cid} ({who}) -> saved to data/notify.json")
+        else:
+            print("no message found. Open the bot in Telegram, press START, then rerun.")
+            return 1
+    if getattr(a, "discord_scan", False):
+        ch = notify.discord_channel(a.token)
+        if ch:
+            notify.save_cfg({"discord_channel_id": ch})
+            print(f"found discord channel {ch} -> saved")
+        else:
+            print("bot is in no server yet (or token missing)")
+            return 1
+
     res = notify.send(a.text or "seedhunter test message — channel works")
     print("channels configured:", notify.channels() or ["(none: logging only)"])
     print("result:", res)
     print(f"log: {notify.LOG}")
-    return 0
+    return 0 if (res.get("telegram") or res.get("discord")) else 0
 
 
 def cmd_stats(a) -> int:
@@ -342,8 +360,11 @@ def main(argv=None) -> int:
     w.add_argument("--limit", type=int, default=2_000_000)
     w.set_defaults(func=cmd_vault)
 
-    n = sub.add_parser("notify", help="test the Telegram/Discord channel")
-    n.add_argument("--text", default="")
+    n = sub.add_parser("notify", help="test / configure the Telegram & Discord channels")
+    n.add_argument("--text")
+    n.add_argument("--token", help="telegram bot token or discord bot token for discovery")
+    n.add_argument("--find-chat", action="store_true", help="read Telegram getUpdates and save chat_id")
+    n.add_argument("--discord-scan", action="store_true", help="find the bot's first text channel")
     n.set_defaults(func=cmd_notify)
 
     a = ap.parse_args(argv)

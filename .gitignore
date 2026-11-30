@@ -11,3 +11,8 @@ data/corpus/rockyou.txt
 seedhunter.zip
 /kaggle/
 .env
+data/tmp/
+data/notify.json
+data/tmp/
+data/notify.json
+runtime/

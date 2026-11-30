@@ -1,13 +1,13 @@
-"""seedhunter.notify — Telegram and/or Discord alerts, with a local log fallback.
+"""seedhunter.notify — Telegram / Discord alerts, with a local log fallback.
 
-Configure any of these (they can all be set at once):
-    TELEGRAM_BOT_TOKEN + TELEGRAM_CHAT_ID
-    DISCORD_WEBHOOK_URL                      (channel webhook, zero setup)
-    DISCORD_BOT_TOKEN [+ DISCORD_CHANNEL_ID] (bot token; channel auto-discovered)
-
-Every message is also appended to $SEEDHUNTER_RUNTIME/alerts.log, so nothing is
-lost even when no channel is configured.
+Settings are read from (later wins):
+    1. data/notify.json          persistent config, written by `cli notify --find-chat`
+    2. environment variables     TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID
+                                 DISCORD_WEBHOOK_URL / DISCORD_BOT_TOKEN / DISCORD_CHANNEL_ID
+Every message is also appended to runtime/alerts.log, so a missing token never
+loses a hit.
 """
+
 from __future__ import annotations
 
 import json
@@ -19,113 +19,179 @@ import urllib.request
 BASE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 RUNTIME = os.environ.get("SEEDHUNTER_RUNTIME") or os.path.join(BASE, "runtime")
 LOG = os.path.join(RUNTIME, "alerts.log")
-API = "https://discord.com/api/v10"
+CFG = os.path.join(BASE, "data", "notify.json")
+
+_last: dict[str, float] = {}
+_last_hit = 0.0
 
 
-def _log(text: str) -> None:
+# ---------------------------------------------------------------- settings
+
+def cfg() -> dict:
+    out = {}
+    try:
+        with open(CFG, encoding="utf-8") as fh:
+            out.update(json.load(fh))
+    except Exception:
+        pass
+    for k, env in (("telegram_bot_token", "TELEGRAM_BOT_TOKEN"),
+                   ("telegram_chat_id", "TELEGRAM_CHAT_ID"),
+                   ("discord_webhook_url", "DISCORD_WEBHOOK_URL"),
+                   ("discord_bot_token", "DISCORD_BOT_TOKEN"),
+                   ("discord_channel_id", "DISCORD_CHANNEL_ID")):
+        v = os.environ.get(env)
+        if v:
+            out[k] = v.strip()
+    return {k: v for k, v in out.items() if v}
+
+
+def save_cfg(updates: dict) -> None:
+    cur = {}
+    try:
+        with open(CFG, encoding="utf-8") as fh:
+            cur = json.load(fh)
+    except Exception:
+        pass
+    cur.update({k: v for k, v in updates.items() if v})
+    os.makedirs(os.path.dirname(CFG), exist_ok=True)
+    with open(CFG, "w", encoding="utf-8") as fh:
+        json.dump(cur, fh, indent=2)
+
+
+def channels() -> list[str]:
+    c = cfg()
+    out = []
+    if c.get("telegram_bot_token") and c.get("telegram_chat_id"):
+        out.append("telegram")
+    if c.get("discord_webhook_url") or (c.get("discord_bot_token") and c.get("discord_channel_id")):
+        out.append("discord")
+    return out
+
+
+# ---------------------------------------------------------------- helpers
+
+def _log(text: str) -> bool:
     try:
         os.makedirs(os.path.dirname(LOG), exist_ok=True)
         with open(LOG, "a", encoding="utf-8") as fh:
-            fh.write(f"{time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())} {text}\n")
-    except OSError:
-        pass  # read-only hosts (Kaggle input): channel delivery still happens
-
-
-def _post_json(url: str, payload: dict, headers: dict | None = None, timeout: int = 20):
-    body = json.dumps(payload).encode()
-    h = {"Content-Type": "application/json", "User-Agent": "seedhunter/1.0"}
-    h.update(headers or {})
-    req = urllib.request.Request(url, body, h)
-    with urllib.request.urlopen(req, timeout=timeout) as r:
-        raw = r.read()
-        return r.status, (json.loads(raw) if raw else {})
-
-
-def _get_json(url: str, headers: dict, timeout: int = 20):
-    req = urllib.request.Request(url, headers={"User-Agent": "seedhunter/1.0", **headers})
-    with urllib.request.urlopen(req, timeout=timeout) as r:
-        return json.load(r)
-
-
-# --------------------------------------------------------------- telegram
-
-def _telegram(text: str) -> bool:
-    token = os.environ.get("TELEGRAM_BOT_TOKEN") or os.environ.get("TG_TOKEN")
-    chat_id = os.environ.get("TELEGRAM_CHAT_ID") or os.environ.get("TG_CHAT")
-    if not (token and chat_id):
-        return False
-    url = f"https://api.telegram.org/bot{token}/sendMessage"
-    data = urllib.parse.urlencode({"chat_id": chat_id, "text": text[:4000],
-                                   "disable_web_page_preview": "true"}).encode()
-    try:
-        with urllib.request.urlopen(urllib.request.Request(url, data), timeout=20) as r:
-            return bool(json.load(r).get("ok"))
+            fh.write(time.strftime("[%Y-%m-%d %H:%M:%S] ") + text.replace("\n", " | ") + "\n")
+        return True
     except Exception:
         return False
 
 
-# ---------------------------------------------------------------- discord
+def _post(url: str, payload: dict) -> tuple[bool, str]:
+    try:
+        data = json.dumps(payload).encode()
+        req = urllib.request.Request(url, data=data, headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=20) as r:
+            return 200 <= r.status < 300, r.read(200).decode("utf-8", "replace")
+    except Exception as e:  # noqa: BLE001
+        return False, str(e)
 
-def _d_token() -> str | None:
-    return os.environ.get("DISCORD_BOT_TOKEN") or os.environ.get("DISCORD_TOKEN")
+
+def _telegram(text: str) -> tuple[bool, str]:
+    c = cfg()
+    tok, chat = c.get("telegram_bot_token"), c.get("telegram_chat_id")
+    if not tok or not chat:
+        return False, "missing token/chat_id"
+    return _post(f"https://api.telegram.org/bot{tok}/sendMessage",
+                 {"chat_id": chat, "text": text, "disable_web_page_preview": True})
 
 
-def _d_headers() -> dict:
-    return {"Authorization": f"Bot {_d_token()}"}
+def _discord_webhook(text: str) -> tuple[bool, str]:
+    url = cfg().get("discord_webhook_url")
+    if not url:
+        return False, "no webhook"
+    return _post(url, {"content": text[:1900]})
 
 
-def discord_channel() -> str | None:
-    """Resolve a channel id: explicit env wins, else the bot's first text channel."""
-    cid = os.environ.get("DISCORD_CHANNEL_ID")
-    if cid:
-        return cid
-    if not _d_token():
+def _discord_bot(text: str) -> tuple[bool, str]:
+    c = cfg()
+    tok, ch = c.get("discord_bot_token"), c.get("discord_channel_id")
+    if not tok or not ch:
+        return False, "no bot token/channel"
+    ok, body = _post(f"https://discord.com/api/v10/channels/{ch}/messages",
+                     {"content": text[:1900]})
+    if not ok and "401" in body:
+        return False, "bad bot token"
+    return ok, body
+
+
+# ---------------------------------------------------------------- telegram discovery
+
+def telegram_updates(token: str | None = None) -> list:
+    tok = token or cfg().get("telegram_bot_token")
+    if not tok:
+        return []
+    try:
+        with urllib.request.urlopen(
+                f"https://api.telegram.org/bot{tok}/getUpdates?timeout=1", timeout=25) as r:
+            return json.load(r).get("result", [])
+    except Exception:
+        return []
+
+
+def find_chat(token: str | None = None) -> tuple[str | None, str | None]:
+    """Return (chat_id, from_name) of the most recent message sent to the bot."""
+    for upd in reversed(telegram_updates(token)):
+        msg = upd.get("message") or upd.get("channel_post") or {}
+        chat = msg.get("chat") or {}
+        if chat.get("id"):
+            who = chat.get("username") or chat.get("first_name") or chat.get("title") or "?"
+            return str(chat["id"]), who
+    return None, None
+
+
+def discord_channel(token: str | None = None) -> str | None:
+    """First text channel of the first guild the bot is in (webhook not needed)."""
+    tok = token or cfg().get("discord_bot_token")
+    if not tok:
         return None
     try:
-        for guild in _get_json(f"{API}/users/@me/guilds", _d_headers()):
-            chans = _get_json(f"{API}/guilds/{guild['id']}/channels", _d_headers())
-            for ch in chans:
-                if ch.get("type") in (0, 5):  # text / announcement
-                    os.environ["DISCORD_CHANNEL_ID"] = ch["id"]
-                    return ch["id"]
+        req = urllib.request.Request("https://discord.com/api/v10/users/@me/guilds",
+                                     headers={"Authorization": f"Bot {tok}"})
+        with urllib.request.urlopen(req, timeout=20) as r:
+            guilds = json.load(r)
+        for g in guilds[:3]:
+            req = urllib.request.Request(
+                f"https://discord.com/api/v10/guilds/{g['id']}/channels",
+                headers={"Authorization": f"Bot {tok}"})
+            with urllib.request.urlopen(req, timeout=20) as r:
+                for ch in json.load(r):
+                    if ch.get("type") == 0:
+                        return ch["id"]
     except Exception:
         return None
     return None
 
 
-def _discord(text: str) -> bool:
-    hook = os.environ.get("DISCORD_WEBHOOK_URL")
-    if hook:
-        try:
-            status, _ = _post_json(hook, {"content": text[:1900]})
-            return status in (200, 204)
-        except Exception:
-            return False
-    cid = discord_channel()
-    if not cid:
-        return False
-    try:
-        status, _ = _post_json(f"{API}/channels/{cid}/messages",
-                               {"content": text[:1900]}, _d_headers())
-        return status in (200, 201)
-    except Exception:
-        return False
+# ---------------------------------------------------------------- public API
+
+def send(text: str, key: str = "general", min_interval: float = 0.0) -> dict:
+    """Send to every configured channel. Returns {channel: ok}."""
+    now = time.time()
+    if min_interval and now - _last.get(key, 0) < min_interval:
+        return {"rate_limited": True}
+    _last[key] = now
+    res = {"log": _log(text)}
+    for ch in channels():
+        ok, detail = (_telegram(text) if ch == "telegram"
+                      else (_discord_webhook(text) if cfg().get("discord_webhook_url")
+                            else _discord_bot(text)))
+        res[ch] = ok
+        if not ok:
+            res[ch + "_error"] = detail[:120]
+    return res
 
 
-# ------------------------------------------------------------------- api
-
-def channels() -> list[str]:
-    out = []
-    if os.environ.get("TELEGRAM_BOT_TOKEN") or os.environ.get("TG_TOKEN"):
-        out.append("telegram")
-    if os.environ.get("DISCORD_WEBHOOK_URL"):
-        out.append("discord-webhook")
-    elif _d_token():
-        out.append("discord-bot")
-    return out
+def hit(phrase: str, address: str, chain: str, source: str = "", score: float = 0.0) -> dict:
+    return send(f"BLOOM HIT\n{phrase}\n{chain}: {address}\n"
+                f"source={source} score={score:.2f}", key="hit", min_interval=10)
 
 
-def send(text: str) -> dict:
-    """Returns {'log': True, 'telegram': bool, 'discord': bool}."""
-    _log(text)
-    return {"log": True, "telegram": _telegram(text), "discord": _discord(text)}
+def live(phrase: str, chain: str, address: str, balance: str, tokens: str = "") -> dict:
+    txt = f"LIVE WALLET\n{phrase}\n{chain}: {address}\nbalance: {balance}"
+    if tokens:
+        txt += f"\ntokens: {tokens}"
+    return send(txt, key="live")

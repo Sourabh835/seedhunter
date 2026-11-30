@@ -84,7 +84,7 @@ def _work(deadline: float, max_n: int) -> tuple[int, int, int]:
                     hits += 1
                     if time.time() - last_ping > 10 and not _quiet:
                         last_ping = time.time()
-                        notify_mod.send(f"BLOOM HIT {ch.name}\n{phrase}\n{addr}\nsource={source}")
+                        notify_mod.hit(phrase, addr, ch.name, source, score) if hasattr(notify_mod, "hit") else notify_mod.send(f"BLOOM HIT {ch.name}\n{phrase}\n{addr}\nsource={source}")
             done_ids.append(cid)
         st.mark(done_ids, 1)
         if hit_ids:
