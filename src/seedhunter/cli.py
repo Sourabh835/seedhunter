@@ -33,7 +33,10 @@ def discover_filters() -> dict[str, str]:
             meta = json.load(fh)
         chain = meta.get("chain")
         if not chain:
-            continue
+            low = base.lower()
+            chain = next((t for t in ("eth", "btc", "ltc", "doge", "trx") if t in low), None)
+            if not chain:
+                continue
         count = int(meta.get("count") or 0)
         if chain not in best or count > best[chain][0]:
             best[chain] = (count, p)

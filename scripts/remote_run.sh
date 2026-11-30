@@ -52,9 +52,14 @@ if [ ! -s data/filters/btc_funded.npy ] || [ "$(wc -c < data/filters/btc_funded.
 else
   echo "   filter present: $(du -h data/filters/btc_funded.npy | cut -f1)"
 fi
-# count metadata; harmless if missing
+# count metadata; Bloom.load reads n_bits/k from this sidecar
 if [ ! -s data/filters/btc_funded.npy.json ]; then
-  printf '%s\n' '{"count": 24243351, "k": 20, "bits": 1782820859, "mb": 222.9}' \
+  curl -sL --retry 5 --retry-all-errors -H "Authorization: token ${GH_TOKEN:-}" \
+    -H "Accept: application/octet-stream" -o data/filters/btc_funded.npy.json \
+    "https://api.github.com/repos/Sourabh835/seedhunter/releases/assets/809236480" 2>/dev/null
+fi
+if ! grep -q n_bits data/filters/btc_funded.npy.json 2>/dev/null; then
+  printf '%s\n' '{"n_bits": 1782820859, "k": 20, "count": 24243351, "chain": "btc"}' \
     > data/filters/btc_funded.npy.json
 fi
 
