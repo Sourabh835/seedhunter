@@ -18,6 +18,7 @@ BATCH = 64
 FILTERS: dict[str, Bloom] = {}
 CHAINS: list[core.Chain] = []
 _quiet = False
+_last_empty = 0.0
 
 
 def _family(name: str) -> str:
@@ -84,7 +85,7 @@ def _work(deadline: float, max_n: int) -> tuple[int, int, int]:
                     hits += 1
                     if time.time() - last_ping > 10 and not _quiet:
                         last_ping = time.time()
-                        notify_mod.hit(phrase, addr, ch.name, source, score) if hasattr(notify_mod, "hit") else notify_mod.send(f"BLOOM HIT {ch.name}\n{phrase}\n{addr}\nsource={source}")
+                        notify_mod.hit(phrase, addr, ch.name, source) if hasattr(notify_mod, "hit") else notify_mod.send(f"BLOOM HIT {ch.name}\n{phrase}\n{addr}\nsource={source}")
             done_ids.append(cid)
         st.mark(done_ids, 1)
         if hit_ids:
@@ -98,7 +99,15 @@ def run(store_path: str, filter_paths: dict[str, str], scope: str = "both",
     st = store_mod.Store(store_path)
     before = st.counts()
     if before["pending"] == 0:
-        print("queue empty — generate candidates first (cli gen ...)", file=sys.stderr)
+        # workers spin here while the main thread generates the next batch;
+        # one line per minute is enough, the queue refills on its own.
+        global _last_empty
+        now = time.time()
+        if now - _last_empty > 60:
+            _last_empty = now
+            print("queue empty — waiting for refill (cli topup is generating)",
+                  file=sys.stderr, flush=True)
+        time.sleep(2)
         return {"phrases": 0, "derived": 0, "hits": 0, "secs": 0.0}
     deadline = time.time() + seconds if seconds else 0
     per_worker_max = max_n if max_n else 10 ** 15

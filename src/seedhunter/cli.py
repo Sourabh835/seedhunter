@@ -137,8 +137,9 @@ def topup(st, target: int, markov_n: int = 100_000, seed: int | None = None) -> 
         n = st.add_many(G.markov(files, n=markov_n, seed=seed + added))
         added += n
         # stop when the target is met, when this corpus/order is saturating, or
-        # after 3 minutes — a refill must never stall the search loop.
-        if n < markov_n * 0.05 or st.counts()["pending"] >= target or time.time() - t0 > 180:
+        # cap at 10 minutes — a refill must never stall the search loop, but it
+        # must out-produce one 15-minute search chunk (~530k) several times over.
+        if n < markov_n * 0.05 or st.counts()["pending"] >= target or time.time() - t0 > 600:
             break
     return added
 

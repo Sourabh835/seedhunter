@@ -15,7 +15,7 @@ cd "$(dirname "$0")/.." || exit 1
 HOURS="${1:-6}"
 WORKERS="${2:-2}"
 DB="${SEEDHUNTER_DB:-runtime/remote.db}"
-TOPUP="${TOPUP:-400000}"
+TOPUP="${TOPUP:-2000000}"
 SCOPE="${SCOPE:-deep}"
 GEN="${GEN:-1}"
 SECONDS_RUN=$(awk "BEGIN{printf \"%d\", $HOURS*3600}")
