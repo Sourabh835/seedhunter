@@ -34,15 +34,28 @@ EOF
 python -c "import seedhunter, sys; print('   seedhunter ok', sys.version.split()[0])"
 
 # 2. bloom filter (223 MB release asset, skipped when already present) --------
-if [ ! -f data/filters/btc_funded.npy ]; then
-  echo "   downloading bloom filter ..."
-  curl -sL -H "Authorization: token ${GH_TOKEN:-}" -o data/filters/btc_funded.npy \
+if [ ! -s data/filters/btc_funded.npy ] || [ "$(wc -c < data/filters/btc_funded.npy)" -lt 100000000 ]; then
+  echo "   downloading bloom filter (223 MB) ..."
+  # Private repo: the API asset endpoint needs Accept: application/octet-stream,
+  # otherwise GitHub returns a 1 KB JSON metadata blob instead of the binary.
+  curl -sL --retry 5 --retry-all-errors --retry-delay 3 \
+    -H "Authorization: token ${GH_TOKEN:-}" -H "Accept: application/octet-stream" \
+    -o data/filters/btc_funded.npy \
     "https://api.github.com/repos/Sourabh835/seedhunter/releases/assets/809235380"
-  curl -sL -H "Authorization: token ${GH_TOKEN:-}" -o data/filters/btc_funded.npy.json \
-    "https://api.github.com/repos/Sourabh835/seedhunter/releases/assets/809236480"
-  ls -l data/filters/btc_funded.npy
+  SZ=$(wc -c < data/filters/btc_funded.npy 2>/dev/null || echo 0)
+  if [ "$SZ" -lt 100000000 ]; then
+    echo "   !! filter download failed (${SZ} bytes). GH_TOKEN missing/wrong?"
+    head -c 200 data/filters/btc_funded.npy 2>/dev/null; echo
+    exit 1
+  fi
+  echo "   filter ok: $(( SZ / 1048576 )) MB"
 else
   echo "   filter present: $(du -h data/filters/btc_funded.npy | cut -f1)"
+fi
+# count metadata; harmless if missing
+if [ ! -s data/filters/btc_funded.npy.json ]; then
+  printf '%s\n' '{"count": 24243351, "k": 20, "bits": 1782820859, "mb": 222.9}' \
+    > data/filters/btc_funded.npy.json
 fi
 
 # 3. corpora (skip the 133 MB leak list on short runs; markov works without it) -
@@ -64,7 +77,9 @@ fi
 python -u -m seedhunter.cli init >/dev/null
 if [ "$GEN" = "1" ]; then
   python -u -m seedhunter.cli gen --all-text --limit 60000 2>&1 | tail -3
-  python -u -m seedhunter.cli gen --breach data/corpus/rockyou.txt --limit 400000 2>&1 | tail -2
+  if [ -f data/corpus/rockyou.txt ]; then
+    python -u -m seedhunter.cli gen --breach data/corpus/rockyou.txt --limit 400000 2>&1 | tail -2
+  fi
 fi
 python -u -m seedhunter.cli run --workers "$WORKERS" --seconds "$SECONDS_RUN" \
   --scope "$SCOPE" --topup "$TOPUP"
