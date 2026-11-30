@@ -5,6 +5,7 @@ import argparse
 import glob
 import json
 import os
+import sqlite3
 import sys
 import time
 
@@ -121,14 +122,52 @@ def topup(st, target: int, markov_n: int = 100_000, seed: int | None = None) -> 
         return 0
     seed = seed if seed is not None else int(time.strftime("%Y%m%d%H"))
     added = 0
-    for _ in range(20):
-        added += st.add_many(G.markov(files, n=markov_n, seed=seed + added))
-        if st.counts()["pending"] >= target:
+    t0 = time.time()
+    for _ in range(60):
+        n = st.add_many(G.markov(files, n=markov_n, seed=seed + added))
+        added += n
+        # stop when the target is met, when this corpus/order is saturating, or
+        # after 3 minutes — a refill must never stall the search loop.
+        if n < markov_n * 0.05 or st.counts()["pending"] >= target or time.time() - t0 > 180:
             break
     return added
 
 
 # ------------------------------------------------------------------- run
+
+# ------------------------------------------------------------------- prune
+
+def prune(db: str, keep: int = 2_000_000) -> int:
+    """Drop old finished rows so long daily runs don't fill the disk.
+
+    `hits` live in their own table, so deleting finished candidates never loses a
+    find. 2M rows ~ 250 MB; keeping the newest 2M caps growth to a few hundred MB.
+    """
+    con = sqlite3.connect(db, timeout=60)
+    try:
+        n = con.execute("SELECT COUNT(*) FROM cand WHERE status=1").fetchone()[0]
+        margin = min(200_000, keep)  # hysteresis: avoid pruning on every chunk
+        if n <= keep + margin:
+            return 0
+        row = con.execute(
+            "SELECT id FROM cand WHERE status=1 ORDER BY id DESC LIMIT 1 OFFSET ?", (keep,)
+        ).fetchone()
+        if not row:
+            return 0
+        d = con.execute("DELETE FROM cand WHERE status=1 AND id < ?", (row[0],)).rowcount
+        con.commit()
+        return d
+    finally:
+        con.close()
+
+
+def cmd_prune(a) -> int:
+    d = prune(a.db, a.keep)
+    print(f"pruned {d:,} finished rows (kept newest {a.keep:,})")
+    c = Store(a.db).counts()
+    print(f"total={c['total']:,} pending={c['pending']:,} done={c['done']:,} hits={c['hits']:,}")
+    return 0
+
 
 def cmd_run(a) -> int:
     filters = discover_filters()
@@ -139,12 +178,31 @@ def cmd_run(a) -> int:
         want = set(a.chain.split(","))
         filters = {k: v for k, v in filters.items() if k in want}
     st = Store(a.db)
-    if a.topup:
-        n = topup(st, a.topup)
-        if n:
-            print(f"topped up +{n:,} candidates")
-    out = pipeline.run(a.db, filters, a.scope, a.workers, a.seconds, a.max, a.quiet)
-    if a.auto_verify and out["hits"]:
+    # Long runs refill in 15-minute chunks: the phrase supply is topped up from
+    # the main thread (no sqlite locking) and the search never idles.
+    end = time.time() + a.seconds
+    hits = 0
+    while True:
+        left = end - time.time()
+        if left <= 1:
+            break
+        if a.topup:
+            n = topup(st, a.topup)
+            if n:
+                c = st.counts()
+                print(f"[refill] +{n:,} candidates  pending={c['pending']:,}  total={c['total']:,}",
+                      flush=True)
+        chunk = min(900, left)
+        out = pipeline.run(a.db, filters, a.scope, a.workers, chunk, a.max, a.quiet)
+        hits += out.get("hits", 0)
+        done_total = out.get("done", 0)
+        if done_total and done_total % 200000 < 1000:
+            d = prune(a.db, 2_000_000)
+            if d:
+                print(f"[prune] dropped {d:,} finished rows (hits kept)", flush=True)
+        if a.max and done_total >= a.max:
+            break
+    if a.auto_verify and hits:
         verify.verify_pending(a.db, limit=a.auto_verify)
     return 0
 
@@ -359,6 +417,10 @@ def main(argv=None) -> int:
     w.add_argument("--rules")
     w.add_argument("--limit", type=int, default=2_000_000)
     w.set_defaults(func=cmd_vault)
+
+    pr = sub.add_parser("prune", help="drop old finished rows (hits are kept)")
+    pr.add_argument("--keep", type=int, default=2000000)
+    pr.set_defaults(func=cmd_prune)
 
     n = sub.add_parser("notify", help="test / configure the Telegram & Discord channels")
     n.add_argument("--text")
