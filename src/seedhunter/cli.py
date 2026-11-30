@@ -5,6 +5,7 @@ import argparse
 import glob
 import json
 import os
+import random
 import sqlite3
 import sys
 import time
@@ -125,12 +126,15 @@ def topup(st, target: int, markov_n: int = 100_000, seed: int | None = None) -> 
     # dump (rockyou) teaches degenerate n-grams like "jacket jacket jacket ...".
     nl = [f for f in files
           if any(k in os.path.basename(f).lower()
-                 for k in ("scripture", "quotes", "lyrics"))]
+                 for k in ("scripture", "quotes", "lyrics"))
+          and os.path.getsize(f) > 100_000]
     if nl:
         files = nl
     if not files:
         return 0
-    seed = seed if seed is not None else int(time.strftime("%Y%m%d%H"))
+    # random per call: an hour seed replays the same stream, so a refill after the
+    # queue drained added ~0 new rows and the workers went idle ("queue empty").
+    seed = seed if seed is not None else random.randrange(1 << 40)
     added = 0
     t0 = time.time()
     for _ in range(60):
@@ -141,6 +145,13 @@ def topup(st, target: int, markov_n: int = 100_000, seed: int | None = None) -> 
         # must out-produce one 15-minute search chunk (~530k) several times over.
         if n < markov_n * 0.05 or st.counts()["pending"] >= target or time.time() - t0 > 600:
             break
+    # Corpus saturated (small text files) — fall back to shape generators so the
+    # queue never runs dry mid-run. Random word picks keep the space fresh.
+    if added < target * 0.05:
+        for _ in range(200):
+            i = [random.randrange(2048) for _ in range(11)]
+            added += st.add_many(G._complete11(list(i), 0.0, "fallback"))
+            added += st.add_many(G.permutations(i))
     return added
 
 
