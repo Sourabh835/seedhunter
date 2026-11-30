@@ -121,6 +121,13 @@ def topup(st, target: int, markov_n: int = 100_000, seed: int | None = None) -> 
     if st.counts()["pending"] >= target:
         return 0
     files = corpus()
+    # Markov needs natural language. A dictionary (words_alpha) or a password
+    # dump (rockyou) teaches degenerate n-grams like "jacket jacket jacket ...".
+    nl = [f for f in files
+          if any(k in os.path.basename(f).lower()
+                 for k in ("scripture", "quotes", "lyrics"))]
+    if nl:
+        files = nl
     if not files:
         return 0
     seed = seed if seed is not None else int(time.strftime("%Y%m%d%H"))
