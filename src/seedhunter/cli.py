@@ -79,6 +79,11 @@ def cmd_gen(a) -> int:
 
     if a.patterns:
         add_batch(G.patterns(), "structural patterns")
+    if a.weak:
+        wp = "data/corpus/weak_phrases.txt.gz"
+        if not os.path.exists(wp):
+            wp = "data/corpus/weak_phrases.txt"
+        add_batch(G.weak_phrases(wp), "known weak phrases")
     for tag, pat in (("quote", "quotes*.txt"), ("scripture", "scripture*.txt"),
                      ("lyrics", "lyrics*.txt"), ("text", "text*.txt")):
         files = sorted(set(corpus(pat) + [p for p in a.text if tag in p]))
@@ -121,6 +126,18 @@ def topup(st, target: int, markov_n: int = 100_000, seed: int | None = None) -> 
     """
     if st.counts()["pending"] >= target:
         return 0
+    # Highest-value supply first: known weak / test-vector / leaked mnemonics.
+    # They are finite (~262k) and get consumed once, so later refills fall through
+    # to markov naturally.
+    # Every weak*.txt / weak*.txt.gz file is a supply of known-weak mnemonics,
+    # so a new leaked list only needs to be dropped into data/corpus/.
+    wps = sorted(glob.glob("data/corpus/weak*.txt") + glob.glob("data/corpus/weak*.txt.gz"))
+    for wp in wps:
+        if not os.path.exists(wp):
+            continue
+        add0 = st.add_many(G.weak_phrases(wp))
+        if add0:
+            print(f"[weak] +{add0:,} {os.path.basename(wp)}")
     files = corpus()
     # Markov needs natural language. A dictionary (words_alpha) or a password
     # dump (rockyou) teaches degenerate n-grams like "jacket jacket jacket ...".
@@ -386,6 +403,8 @@ def main(argv=None) -> int:
     g.add_argument("--sources", default="quote,scripture,lyrics")
     g.add_argument("--all-text", action="store_true", help="use every corpus file")
     g.add_argument("--patterns", action="store_true")
+    g.add_argument("--weak", action="store_true",
+                   help="known weak / test-vector / leaked mnemonics")
     g.add_argument("--markov", dest="corpus_markov", action="append")
     g.add_argument("--markov-n", type=int, default=200_000)
     g.add_argument("--llm", action="store_true")

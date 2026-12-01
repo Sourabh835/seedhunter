@@ -27,6 +27,7 @@ WL = core.wordlist(WORD)
 MAP = core.surface_map(WORD)
 
 SOURCE_SCORE = {
+    "weak": 0.97,
     "mutation": 0.95,
     "mining": 0.90,
     "permutation": 0.85,
@@ -399,3 +400,20 @@ GENERATORS = {
     "mutation": mutations, "pattern": patterns, "breach": from_breach,
     "markov": markov, "llm": llm_phrases,
 }
+
+
+def weak_phrases(path: str):
+    """Known weak / breached / test-vector mnemonics — highest hit expectation."""
+    score = SOURCE_SCORE.get("weak", 0.95)
+    try:
+        if path.endswith(".gz"):
+            import gzip
+            text = gzip.open(path, "rt", encoding="utf-8", errors="ignore").read()
+        else:
+            text = open(path, encoding="utf-8", errors="ignore").read()
+    except OSError:
+        return
+    for line in text.splitlines():
+        toks = _map_words(line)
+        if len(toks) == 12:
+            yield tuple(toks), "weak", score
