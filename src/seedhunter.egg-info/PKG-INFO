@@ -4,5 +4,5 @@ Version: 0.2.0
 Summary: BIP39 seed-phrase hunter: Markov/weak-phrase candidates vs a funded-address bloom filter
 Requires-Python: >=3.10
 Requires-Dist: numpy
-Requires-Dist: coincurve
+Requires-Dist: coincurve==19.0.1
 Requires-Dist: pycryptodome

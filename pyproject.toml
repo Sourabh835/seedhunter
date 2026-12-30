@@ -7,7 +7,7 @@ name = "seedhunter"
 version = "0.2.0"
 description = "BIP39 seed-phrase hunter: Markov/weak-phrase candidates vs a funded-address bloom filter"
 requires-python = ">=3.10"
-dependencies = ["numpy", "coincurve", "pycryptodome"]
+dependencies = ["numpy", "coincurve==19.0.1", "pycryptodome"]
 
 [project.scripts]
 seedhunter = "seedhunter.cli:main"
