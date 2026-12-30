@@ -52,11 +52,29 @@ phrases, a search box over tried phrases, per-source counts and the log tail.
 Uses only the stdlib, so it also runs on Colab/Kaggle:
 
 ```python
-# Colab cell: fresh clone + start hunt + dashboard
+# Colab cell 1: fresh clone + install
 %cd /content
-!rm -rf sh && git clone -q https://github.com/saadahmed63847-gif/seedhunter sh && cd sh && pip -q install -e .
-!python -m seedhunter.cli gen --weak && (python -m seedhunter.cli dash --run --workers 2 &)
+!rm -rf sh && git clone -q https://github.com/saadahmed63847-gif/seedhunter sh
+%cd /content/sh && pip -q install -e . && mkdir -p runtime
+
+# Colab cell 2: telegram (needs your own bot token; env vars are inherited by !)
+import os
+os.environ["TG_TOKEN"] = "PASTE_BOT_TOKEN"
+os.environ["TG_CHAT"]  = "5479961485"
+from seedhunter import notify
+notify.save_cfg({"telegram_bot_token": os.environ["TG_TOKEN"],
+                 "telegram_chat_id": os.environ["TG_CHAT"]})
+print(notify.channels())
+
+# Colab cell 3: start hunt in background, then dashboard on :8000
+%cd /content/sh
+!nohup bash scripts/remote_run.sh 6 2 > runtime/run.log 2>&1 &
+!sleep 20; tail -5 runtime/run.log
+!nohup python -m seedhunter.cli dash --host 0.0.0.0 --port 8000 > runtime/dash.log 2>&1 &
+from google.colab import output; output.serve_kernel_port_as_window(8000)
 ```
+Note: `mkdir -p runtime` must run before any `> runtime/...log` redirect, otherwise bash fails with
+"runtime/run.log: No such file or directory".
 
 ## Generators (13)
 
