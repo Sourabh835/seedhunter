@@ -18,7 +18,7 @@ package, downloads the 223 MB filter (sha256-checked) and opens the dashboard at
 **Manual:**
 
 ```bash
-git clone https://github.com/Sourabh835/seedhunter && cd seedhunter
+git clone https://github.com/saadahmed63847-gif/seedhunter && cd seedhunter
 python -m venv .venv && .venv/Scripts/python -m pip install -e .   # (Linux/macOS: .venv/bin/python)
 ```
 
@@ -54,7 +54,7 @@ Uses only the stdlib, so it also runs on Colab/Kaggle:
 ```python
 # Colab cell: fresh clone + start hunt + dashboard
 %cd /content
-!rm -rf sh && git clone -q https://github.com/Sourabh835/seedhunter sh && cd sh && pip -q install -e .
+!rm -rf sh && git clone -q https://github.com/saadahmed63847-gif/seedhunter sh && cd sh && pip -q install -e .
 !python -m seedhunter.cli gen --weak && (python -m seedhunter.cli dash --run --workers 2 &)
 ```
 

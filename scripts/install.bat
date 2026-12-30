@@ -1,7 +1,7 @@
 @echo off
 setlocal
 title SeedHunter - one click setup
-set "REPO=https://github.com/Sourabh835/seedhunter.git"
+set "REPO=https://github.com/saadahmed63847-gif/seedhunter.git"
 set "DIR=%USERPROFILE%\seedhunter"
 
 where py >nul 2>nul
