@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # seedhunter — one-command remote run (Google Colab / Kaggle / any Linux box).
 #
-#   GH_TOKEN=ghp_xxx TG_TOKEN=123:abc TG_CHAT=5479961485 \
-#     bash scripts/remote_run.sh 8 2
+#   TG_TOKEN=123:abc TG_CHAT=5479961485 bash scripts/remote_run.sh 8 2
 #
 #   arg 1 = hours to run (default 6)
 #   arg 2 = worker processes (default 2, Colab free = 2 cores)
@@ -28,23 +27,20 @@ echo "== seedhunter remote run =="
 echo "   db=$DB hours=$HOURS workers=$WORKERS scope=$SCOPE topup=$TOPUP"
 
 # 1. dependencies -------------------------------------------------------------
-python - <<'EOF' || pip -q install coincurve pycryptodome
-import coincurve, Crypto
-EOF
+python - <<'PY' || python -m pip -q install -e .
+import coincurve, Crypto, numpy
+PY
 python -c "import seedhunter, sys; print('   seedhunter ok', sys.version.split()[0])"
 
 # 2. bloom filter (223 MB release asset, skipped when already present) --------
+BASE_URL="${FILTER_BASE:-https://github.com/saadahmed63847-gif/seedhunter/releases/download/filters-v1}"
 if [ ! -s data/filters/btc_funded.npy ] || [ "$(wc -c < data/filters/btc_funded.npy)" -lt 100000000 ]; then
   echo "   downloading bloom filter (223 MB) ..."
-  # Private repo: the API asset endpoint needs Accept: application/octet-stream,
-  # otherwise GitHub returns a 1 KB JSON metadata blob instead of the binary.
-  curl -sL --retry 5 --retry-all-errors --retry-delay 3 \
-    -H "Authorization: token ${GH_TOKEN:-}" -H "Accept: application/octet-stream" \
-    -o data/filters/btc_funded.npy \
-    "https://api.github.com/repos/Sourabh835/seedhunter/releases/assets/809235380"
+  curl -fL --retry 5 --retry-all-errors --retry-delay 3 \
+    -o data/filters/btc_funded.npy "$BASE_URL/btc_funded.npy"
   SZ=$(wc -c < data/filters/btc_funded.npy 2>/dev/null || echo 0)
   if [ "$SZ" -lt 100000000 ]; then
-    echo "   !! filter download failed (${SZ} bytes). GH_TOKEN missing/wrong?"
+    echo "   !! filter download failed (${SZ} bytes)"
     head -c 200 data/filters/btc_funded.npy 2>/dev/null; echo
     exit 1
   fi
@@ -68,9 +64,8 @@ if [ -n "$EXPECT" ]; then
 fi
 # count metadata; Bloom.load reads n_bits/k from this sidecar
 if [ ! -s data/filters/btc_funded.npy.json ]; then
-  curl -sL --retry 5 --retry-all-errors -H "Authorization: token ${GH_TOKEN:-}" \
-    -H "Accept: application/octet-stream" -o data/filters/btc_funded.npy.json \
-    "https://api.github.com/repos/Sourabh835/seedhunter/releases/assets/809236480" 2>/dev/null
+  curl -fsL --retry 5 --retry-all-errors -o data/filters/btc_funded.npy.json \
+    "$BASE_URL/btc_funded.npy.json" 2>/dev/null || true
 fi
 if ! grep -q n_bits data/filters/btc_funded.npy.json 2>/dev/null; then
   printf '%s\n' '{"n_bits": 1782820859, "k": 20, "count": 24243351, "chain": "btc"}' \

@@ -29,8 +29,8 @@ if errorlevel 1 goto :fail
 
 if not exist data\filters\btc_funded.npy (
   echo [3/5] downloading 223 MB funded-address filter ...
-  curl -L --retry 3 -o data\filters\btc_funded.npy "https://github.com/Sourabh835/seedhunter/releases/download/filters-v1/btc_funded.npy"
-  curl -sL -o data\filters\btc_funded.npy.json "https://github.com/Sourabh835/seedhunter/releases/download/filters-v1/btc_funded.npy.json"
+  curl -L --retry 3 -o data\filters\btc_funded.npy "https://github.com/saadahmed63847-gif/seedhunter/releases/download/filters-v1/btc_funded.npy"
+  curl -sL -o data\filters\btc_funded.npy.json "https://github.com/saadahmed63847-gif/seedhunter/releases/download/filters-v1/btc_funded.npy.json"
 )
 echo [4/5] verifying filter sha256
 %PYB% -c "import hashlib,sys; e=open('scripts/filters.sha256').read().split()[0]; g=hashlib.sha256(open('data/filters/btc_funded.npy','rb').read()).hexdigest(); print('filter sha256', 'OK' if e==g else 'MISMATCH'); sys.exit(0 if e==g else 1)"
