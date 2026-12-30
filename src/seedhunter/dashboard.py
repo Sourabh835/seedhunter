@@ -18,7 +18,7 @@ from urllib.parse import parse_qs, urlparse
 from . import core
 from .store import Store, unpack
 
-_STATE = {"t": 0.0, "done": 0, "rate": 0.0}
+_STATE = {"t": 0.0, "done": 0, "rate": 0.0, "start": time.time()}
 
 CSS = """
 body{background:#0f1115;color:#e6e6e6;font:15px/1.5 -apple-system,Segoe UI,Roboto,sans-serif;
@@ -95,6 +95,12 @@ def render(db: str, log: str, q: str) -> str:
                         break
 
     hits = st.all_hits()[:20]
+    up = int(time.time() - _STATE["start"])
+    eta = "—"
+    if _STATE["rate"] > 1 and c["pending"]:
+        secs = c["pending"] / _STATE["rate"]
+        eta = f"{secs / 3600:.1f}h" if secs > 3600 else f"{secs / 60:.0f}m"
+    last_hit = hits[0][6] if hits else "never"
     log_tail = ""
     if log and os.path.exists(log):
         with open(log, "rb") as fh:
@@ -135,6 +141,9 @@ def render(db: str, log: str, q: str) -> str:
   <div class="card"><div class="k">Queued</div><div class="v">{_fmt(c['pending'])}</div></div>
   <div class="card"><div class="k">Candidates</div><div class="v">{_fmt(total)}</div></div>
   <div class="card"><div class="k">Hits</div><div class="v">{_fmt(c['hits'])}</div></div>
+  <div class="card"><div class="k">Session uptime</div><div class="v">{up // 60}m {up % 60}s</div></div>
+  <div class="card"><div class="k">ETA for queue</div><div class="v">{eta}</div></div>
+  <div class="card"><div class="k">Last hit</div><div class="v" style="font-size:14px">{last_hit}</div></div>
 </div>
 <div class="bar"><i style="width:{min(pct, 100):.1f}%"></i></div>
 <div style="color:#8b93a7">{pct:.1f}% of this batch tried · auto-refresh 5s</div>
@@ -158,7 +167,18 @@ def render(db: str, log: str, q: str) -> str:
 </div></body></html>"""
 
 
-def serve(db: str, log: str, host: str = "127.0.0.1", port: int = 8000) -> None:
+def serve(db: str, log: str, host: str = "127.0.0.1", port: int = 8000,
+          run: bool = False, workers: int = 2) -> None:
+    if run:
+        import subprocess
+
+        os.makedirs(os.path.dirname(log) or ".", exist_ok=True)
+        fh = open(log, "a", encoding="utf-8")
+        cmd = [sys.executable, "-u", "-m", "seedhunter.cli", "run",
+               "--workers", str(workers), "--scope", "deep", "--topup", "2000000"]
+        subprocess.Popen(cmd, stdout=fh, stderr=subprocess.STDOUT,
+                         env={**os.environ, "SEEDHUNTER_DB": db})
+        print(f"started hunt: workers={workers} db={db} log={log}", flush=True)
     class H(BaseHTTPRequestHandler):
         def do_GET(self):  # noqa: N802
             qs = parse_qs(urlparse(self.path).query)
@@ -190,9 +210,11 @@ def main(argv=None) -> int:
     ap.add_argument("--log", default=os.environ.get("SEEDHUNTER_LOG", "runtime/run.log"))
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--port", type=int, default=8000)
+    ap.add_argument("--run", action="store_true", help="also start a hunt loop")
+    ap.add_argument("--workers", type=int, default=2)
     a = ap.parse_args(argv)
     try:
-        serve(a.db, a.log, a.host, a.port)
+        serve(a.db, a.log, a.host, a.port, a.run, a.workers)
     except KeyboardInterrupt:
         pass
     return 0
