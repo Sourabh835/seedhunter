@@ -91,6 +91,7 @@ fi
 # 5. db + search --------------------------------------------------------------
 python -u -m seedhunter.cli init >/dev/null
 if [ "$GEN" = "1" ]; then
+  python -u -m seedhunter.cli gen --weak 2>&1 | tail -2
   python -u -m seedhunter.cli gen --all-text --limit 60000 2>&1 | tail -3
   if [ -f data/corpus/rockyou.txt ]; then
     python -u -m seedhunter.cli gen --breach data/corpus/rockyou.txt --limit 400000 2>&1 | tail -2
