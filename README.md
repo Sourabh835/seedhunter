@@ -10,16 +10,27 @@ Everything here was run and measured on this machine; numbers below are real.
 
 ## Install
 
+**Windows (one click):** download `scripts/install.bat` from this repo, double-click it.
+It clones the repo to `%USERPROFILE%\seedhunter`, makes a virtualenv, installs the
+package, downloads the 223 MB filter (sha256-checked) and opens the dashboard at
+<http://127.0.0.1:8000>. Later runs: double-click `SeedHunter.bat` in the repo folder.
+
+**Manual:**
+
 ```bash
-pip install coincurve pycryptodome numpy
-export PYTHONPATH=src
+git clone https://github.com/Sourabh835/seedhunter && cd seedhunter
+python -m venv .venv && .venv/Scripts/python -m pip install -e .   # (Linux/macOS: .venv/bin/python)
 ```
+
+The package is installed with `pip install -e .`, so `python -m seedhunter.cli ...`
+works from any directory (the old `PYTHONPATH=src` dance is no longer needed; it
+still works if you prefer it).
 
 ## Quick start
 
 ```bash
 python -m seedhunter.cli init                       # create runtime/seedhunter.db
-bash scripts/build_btc_filter.sh                    # ~206 MB bloom, 57M addresses (long download)
+bash scripts/build_btc_filter.sh                    # rebuild the bloom yourself (24.2M funded addresses)
 python -m seedhunter.cli gen --all-text --patterns \
        --breach data/corpus/breach_sample.txt \
        --markov data/corpus/quotes.txt --markov-n 20000
@@ -27,6 +38,24 @@ python -m seedhunter.cli run --workers 2 --seconds 3600
 python -m seedhunter.cli verify                     # confirm real balances via API
 python -m seedhunter.cli stats                      # queue + hits
 python -m seedhunter.daily --gen --mine --seconds 3600   # cron entry point
+```
+
+## Dashboard (web UI, no dependencies)
+
+```bash
+python -m seedhunter.cli dash                 # http://127.0.0.1:8000  (monitor a running hunt)
+python -m seedhunter.cli dash --run --workers 2   # monitor + start the hunt in one go
+```
+
+Shows phrases tried, rate, queue, ETA, hits (with chain/address/balance), the latest
+phrases, a search box over tried phrases, per-source counts and the log tail.
+Uses only the stdlib, so it also runs on Colab/Kaggle:
+
+```python
+# Colab cell: fresh clone + start hunt + dashboard
+%cd /content
+!rm -rf sh && git clone -q https://github.com/Sourabh835/seedhunter sh && cd sh && pip -q install -e .
+!python -m seedhunter.cli gen --weak && (python -m seedhunter.cli dash --run --workers 2 &)
 ```
 
 ## Generators (13)

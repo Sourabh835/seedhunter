@@ -1,0 +1,8 @@
+Metadata-Version: 2.4
+Name: seedhunter
+Version: 0.2.0
+Summary: BIP39 seed-phrase hunter: Markov/weak-phrase candidates vs a funded-address bloom filter
+Requires-Python: >=3.10
+Requires-Dist: numpy
+Requires-Dist: coincurve
+Requires-Dist: pycryptodome

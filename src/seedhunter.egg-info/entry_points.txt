@@ -1,0 +1,2 @@
+[console_scripts]
+seedhunter = seedhunter.cli:main
