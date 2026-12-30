@@ -56,6 +56,7 @@ Uses only the stdlib, so it also runs on Colab/Kaggle:
 %cd /content
 !rm -rf sh && git clone -q https://github.com/saadahmed63847-gif/seedhunter sh
 %cd /content/sh && pip -q install -e . && mkdir -p runtime
+import sys; sys.path.insert(0, "/content/sh/src")   # a running kernel doesn't see new .pth (editable install)
 
 # Colab cell 2: telegram (needs your own bot token; env vars are inherited by !)
 import os
