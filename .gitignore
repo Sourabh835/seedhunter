@@ -16,3 +16,4 @@ data/notify.json
 data/tmp/
 data/notify.json
 runtime/
+.venv/

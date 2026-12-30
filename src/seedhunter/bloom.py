@@ -26,6 +26,7 @@ class Bloom:
         self.n_words = (n_bits + 63) // 64
         self.words = words if words is not None else np.zeros(self.n_words, dtype=np.uint64)
         self.count = 0
+        self.readonly = False
 
     # ---- sizing -----------------------------------------------------
     @classmethod
@@ -74,8 +75,10 @@ class Bloom:
     def load(cls, path: str) -> "Bloom":
         with open(path + ".json", encoding="utf-8") as fh:
             meta = json.load(fh)
-        words = np.load(path if path.endswith(".npy") else path + ".npy")
+        # mmap: workers share one page-cache copy instead of 4 x 212 MB of RSS
+        words = np.load(path if path.endswith(".npy") else path + ".npy", mmap_mode="r")
         b = cls(meta["n_bits"], meta["k"], words)
+        b.readonly = True
         b.count = meta.get("count", 0)
         return b
 

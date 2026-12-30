@@ -14,7 +14,7 @@ import time
 from . import core, store as store_mod
 from .bloom import Bloom
 
-BATCH = 64
+BATCH = 1024
 FILTERS: dict[str, Bloom] = {}
 CHAINS: list[core.Chain] = []
 _quiet = False
@@ -89,7 +89,7 @@ def _work(deadline: float, max_n: int) -> tuple[int, int, int]:
             done_ids.append(cid)
         st.mark(done_ids, 1)
         if hit_ids:
-            st.mark(hit_ids, 3)
+            st.mark(hit_ids, 3, where_status=1)
     return phrases, derived, hits
 
 
@@ -118,7 +118,9 @@ def run(store_path: str, filter_paths: dict[str, str], scope: str = "both",
         p = ctx.Process(target=_worker_entry, args=(store_path, filter_paths, scope, quiet, deadline, per_worker_max))
         p.start()
         procs.append(p)
-    print(f"workers={workers} scope={scope} chains={[c.name for c in core.chain_set(scope)]} "
+    _chains, _ = resolve_chains(scope, filter_paths)
+    print(f"workers={workers} scope={scope} chains={[c.name for c in _chains]} "
+          f"filters={sorted({os.path.basename(p) for p in filter_paths.values()})} "
           f"pending={before['pending']:,}", file=sys.stderr)
     tot = [0, 0, 0]
     try:

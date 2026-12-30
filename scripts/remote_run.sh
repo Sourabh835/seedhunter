@@ -52,6 +52,20 @@ if [ ! -s data/filters/btc_funded.npy ] || [ "$(wc -c < data/filters/btc_funded.
 else
   echo "   filter present: $(du -h data/filters/btc_funded.npy | cut -f1)"
 fi
+# integrity: a truncated filter silently misses every address (no error at all)
+EXPECT=$(awk '{print $1}' scripts/filters.sha256 2>/dev/null)
+if [ -n "$EXPECT" ]; then
+  GOT=$(sha256sum data/filters/btc_funded.npy | awk '{print $1}')
+  if [ "$GOT" != "$EXPECT" ]; then
+    echo "   !! filter sha256 mismatch"
+    echo "      expected $EXPECT"
+    echo "      got      $GOT"
+    echo "      deleting corrupt filter and aborting"
+    rm -f data/filters/btc_funded.npy
+    exit 1
+  fi
+  echo "   filter sha256 ok"
+fi
 # count metadata; Bloom.load reads n_bits/k from this sidecar
 if [ ! -s data/filters/btc_funded.npy.json ]; then
   curl -sL --retry 5 --retry-all-errors -H "Authorization: token ${GH_TOKEN:-}" \
@@ -62,6 +76,7 @@ if ! grep -q n_bits data/filters/btc_funded.npy.json 2>/dev/null; then
   printf '%s\n' '{"n_bits": 1782820859, "k": 20, "count": 24243351, "chain": "btc"}' \
     > data/filters/btc_funded.npy.json
 fi
+echo "   filter_id=$EXPECT utxo_height=0"
 
 # 3. corpora (skip the 133 MB leak list on short runs; markov works without it) -
 if [ ! -f data/corpus/scripture_bible.txt ]; then
