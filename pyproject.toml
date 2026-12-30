@@ -7,7 +7,16 @@ name = "seedhunter"
 version = "0.2.0"
 description = "BIP39 seed-phrase hunter: Markov/weak-phrase candidates vs a funded-address bloom filter"
 requires-python = ">=3.10"
-dependencies = ["numpy", "coincurve==19.0.1", "pycryptodome"]
+# coincurve ships per-Python wheels; no wheel => pip compiles the sdist and fails
+# on newer Pythons (hatchling/cffi LICENSE bug).  Pick a version that has a wheel:
+#   19.0.1 -> cp310..cp312 (+ abi3 on Windows, so 3.14 Windows is fine)
+#   21.0.0 -> cp312/cp313 on Linux (Colab 3.13, Kaggle 3.12)
+dependencies = [
+    "numpy",
+    "coincurve==19.0.1; python_version < '3.13' or python_version >= '3.14'",
+    "coincurve==21.0.0; python_version >= '3.13' and python_version < '3.14'",
+    "pycryptodome",
+]
 
 [project.scripts]
 seedhunter = "seedhunter.cli:main"
