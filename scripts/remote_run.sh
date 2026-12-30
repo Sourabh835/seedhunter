@@ -101,4 +101,4 @@ python -u -m seedhunter.cli run --workers "$WORKERS" --seconds "$SECONDS_RUN" \
   --scope "$SCOPE" --topup "$TOPUP"
 
 echo "== done =="
-python -u -m seedhunter.cli stats | head -12
+python -u -m seedhunter.cli stats >/dev/null 2>&1 || true
