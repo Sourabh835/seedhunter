@@ -350,6 +350,16 @@ def cmd_doctor(a) -> int:
     return 0
 
 
+def cmd_dash(a) -> int:
+    from . import dashboard
+
+    try:
+        dashboard.serve(a.db, a.log, a.host, a.port)
+    except KeyboardInterrupt:
+        pass
+    return 0
+
+
 def cmd_brain(a) -> int:
     """G11: password -> SHA256 -> key, checked against the same filters."""
     from . import brainwallet
@@ -451,6 +461,13 @@ def main(argv=None) -> int:
     b = sub.add_parser("brain", help="brainwallet scan (password -> sha256 -> key)")
     b.add_argument("--list", action="append", help="password list file")
     b.set_defaults(func=cmd_brain)
+
+    ds = sub.add_parser("dash", help="web dashboard for a running hunt")
+    ds.add_argument("--db", default=os.environ.get("SEEDHUNTER_DB", "runtime/remote.db"))
+    ds.add_argument("--log", default=os.environ.get("SEEDHUNTER_LOG", "runtime/run.log"))
+    ds.add_argument("--host", default="127.0.0.1")
+    ds.add_argument("--port", type=int, default=8000)
+    ds.set_defaults(func=cmd_dash)
 
     w = sub.add_parser("vault", help="wallet vault / keystore password recovery")
     w.add_argument("file")
