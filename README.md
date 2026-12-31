@@ -48,10 +48,10 @@ checked against that chain's bloom filter (RAM compare, no network):
 
 | chain | paths | filter in release `filters-v2` |
 |---|---|---|
-| BTC | `m/84'/0'/0'/0/0` (bc1), `m/44'/0'/0'/0/0` (1), `m/49'/0'/0'/0/0` (3) | 24,243,351 addrs (223 MB) |
-| ETH (+BNB Smart Chain) | `m/44'/60'/0'/0/0` | 3,465,939 addrs (14 MB) |
-| LTC | `m/44'` (L), `m/49'` (M), `m/84'` (ltc1) | 8,201,582 addrs (29 MB) |
-| DOGE | `m/44'/3'/0'/0/0` | 6,781,275 addrs (29 MB) |
+| BTC | `m/84'/0'/0'/0/0` (bc1), `m/44'/0'/0'/0/0` (1), `m/49'/0'/0'/0/0` (3) | 24,243,351 addrs (223 MB, k=20, fpr ~3e-13) |
+| ETH (+BNB Smart Chain) | `m/44'/60'/0'/0/0` | 3,465,939 addrs (18 MB, k=30, fpr ~1e-9) |
+| LTC | `m/44'` (L), `m/49'` (M), `m/84'` (ltc1) | 8,201,582 addrs (42 MB, k=30, fpr ~1e-9) |
+| DOGE | `m/44'/3'/0'/0/0` | 6,781,275 addrs (35 MB, k=30, fpr ~1e-9) |
 | TRX / XRP / SOL | `m/44'/195'`, `m/44'/144'`, `m/44'/501'/0'/0'` | derivation tested; no free address dump found yet |
 
 `--scope` picks the chains: `deep` (eth + 3 btc paths), `multi` (eth + btc84 + ltc + doge + trx),
