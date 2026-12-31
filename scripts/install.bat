@@ -28,21 +28,21 @@ if defined GIT (
   )
 ) else (
   if exist "%DIR%\.venv\Scripts\python.exe" (
-    echo [1/5] already installed at %DIR% ^(git not found, skipping update^)
+    echo [1/5] updating existing install from ZIP ^(git not found^)
   ) else (
     echo [1/5] git not found - downloading ZIP
     if exist "%DIR%" rmdir /s /q "%DIR%"
     mkdir "%DIR%"
-    curl -L --retry 3 -o "%TEMP%\seedhunter.zip" "%ZIP%"
-    if errorlevel 1 (
-      powershell -NoProfile -Command "Invoke-WebRequest -Uri '%ZIP%' -OutFile \"$env:TEMP\seedhunter.zip\""
-      if errorlevel 1 goto :fail
-    )
-    "%SystemRoot%\System32\tar.exe" -xf "%TEMP%\seedhunter.zip" -C "%DIR%" --strip-components 1
-    if errorlevel 1 (
-      powershell -NoProfile -Command "Expand-Archive -Force \"$env:TEMP\seedhunter.zip\" \"$env:TEMP\shzip\"; Move-Item \"$env:TEMP\shzip\seedhunter-main\*\" '%DIR%' -Force -Recurse"
-      if errorlevel 1 goto :fail
-    )
+  )
+  curl -L --retry 3 -o "%TEMP%\seedhunter.zip" "%ZIP%"
+  if errorlevel 1 (
+    powershell -NoProfile -Command "Invoke-WebRequest -Uri '%ZIP%' -OutFile \"$env:TEMP%\seedhunter.zip\""
+    if errorlevel 1 goto :fail
+  )
+  "%SystemRoot%\System32\tar.exe" -xf "%TEMP%\seedhunter.zip" -C "%DIR%" --strip-components 1
+  if errorlevel 1 (
+    powershell -NoProfile -Command "Expand-Archive -Force \"$env:TEMP%\seedhunter.zip\" \"$env:TEMP%\shzip\"; Move-Item \"$env:TEMP%\shzip\seedhunter-main\*\" '%DIR%' -Force -Recurse"
+    if errorlevel 1 goto :fail
   )
 )
 cd /d "%DIR%"
