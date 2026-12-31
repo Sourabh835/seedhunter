@@ -246,9 +246,11 @@ class Path:
 PATHS = {
     "eth": [Path("m/44'/60'/0'/0/0")],
     "btc": [Path("m/84'/0'/0'/0/0"), Path("m/44'/0'/0'/0/0"), Path("m/49'/0'/0'/0/0")],
-    "ltc": [Path("m/84'/2'/0'/0/0"), Path("m/44'/2'/0'/0/0")],
+    "ltc": [Path("m/84'/2'/0'/0/0"), Path("m/44'/2'/0'/0/0"), Path("m/49'/2'/0'/0/0")],
     "doge": [Path("m/44'/3'/0'/0/0")],
     "trx": [Path("m/44'/195'/0'/0/0")],
+    "xrp": [Path("m/44'/144'/0'/0/0")],
+    "sol": [Path("m/44'/501'/0'/0'")],
 }
 
 
@@ -282,18 +284,22 @@ def derive_priv(seed: bytes, path: Path) -> bytes:
 # ---------------------------------------------------------------- addresses
 
 B58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
+XRP_B58 = "rpshnaf39wBUDNEGHJKLM4PQRST7VWXYZ2bcdeCg65jkm8oFqi1tuvAxyz"
 
 
-def b58check(payload: bytes) -> str:
-    chk = hashlib.sha256(hashlib.sha256(payload).digest()).digest()[:4]
-    raw = payload + chk
+def b58raw(raw: bytes, alphabet: str = B58) -> str:
     n = int.from_bytes(raw, "big")
     out = []
     while n:
         n, r = divmod(n, 58)
-        out.append(B58[r])
+        out.append(alphabet[r])
     pad = len(raw) - len(raw.lstrip(b"\x00"))
-    return "1" * pad + "".join(reversed(out))
+    return alphabet[0] * pad + "".join(reversed(out))
+
+
+def b58check(payload: bytes, alphabet: str = B58) -> str:
+    chk = hashlib.sha256(hashlib.sha256(payload).digest()).digest()[:4]
+    return b58raw(payload + chk, alphabet)
 
 
 def hash160(data: bytes) -> bytes:
@@ -370,10 +376,82 @@ def p2tr(pub_c: bytes, hrp: str = "bc") -> str:
     return segwit_addr(hrp, 1, q.format(compressed=True)[1:], bech32m=True)
 
 
-def eth_address(pub_uncompressed: bytes) -> str:
+def eth20(pub_uncompressed: bytes) -> bytes:
     k = _keccak.new(digest_bits=256)
     k.update(pub_uncompressed[1:])
-    return eip55("0x" + k.hexdigest()[-40:])
+    return bytes.fromhex(k.hexdigest()[-40:])
+
+
+def eth_address(pub_uncompressed: bytes) -> str:
+    return eip55("0x" + eth20(pub_uncompressed).hex())
+
+
+# ------------------------------------------------- SOL (ed25519, SLIP-0010)
+# Solana does not use secp256k1: the key is a 32-byte ed25519 seed derived with
+# SLIP-0010 (all-hardened) and the address is base58(pubkey) with no checksum.
+try:                                    # fast path (PyNaCl C bindings, ~0.05 ms)
+    from nacl.bindings import crypto_sign_seed_keypair as _nacl_seed_keypair
+except Exception:                       # pure-python fallback, ~3 ms
+    _nacl_seed_keypair = None
+
+_P = 2 ** 255 - 19
+_D = -121665 * pow(121666, _P - 2, _P) % _P
+_I = pow(2, (_P - 1) // 4, _P)
+
+
+def _ed_xrecover(y: int) -> int:
+    xx = (y * y - 1) * pow(_D * y * y + 1, _P - 2, _P) % _P
+    x = pow(xx, (_P + 3) // 8, _P)
+    if (x * x - xx) % _P != 0:
+        x = (x * _I) % _P
+    if x % 2 != 0:
+        x = _P - x
+    return x
+
+
+_BY = 4 * pow(5, _P - 2, _P) % _P
+_B = (_ed_xrecover(_BY), _BY)
+
+
+def _ed_add(p: tuple[int, int], q: tuple[int, int]) -> tuple[int, int]:
+    x1, y1 = p
+    x2, y2 = q
+    d = _D
+    inv1 = pow(1 + d * x1 * x2 * y1 * y2, _P - 2, _P)
+    inv2 = pow(1 - d * x1 * x2 * y1 * y2, _P - 2, _P)
+    return (x1 * y2 + x2 * y1) * inv1 % _P, (y1 * y2 + x1 * x2) * inv2 % _P
+
+
+def _ed_mul(p: tuple[int, int], e: int) -> tuple[int, int]:
+    r = (0, 1)
+    while e:
+        if e & 1:
+            r = _ed_add(r, p)
+        p = _ed_add(p, p)
+        e >>= 1
+    return r
+
+
+def ed25519_pub(seed32: bytes) -> bytes:
+    if _nacl_seed_keypair is not None:
+        return _nacl_seed_keypair(seed32)[0]
+    h = hashlib.sha512(seed32).digest()
+    a = int.from_bytes(h[:32], "little")
+    a &= (1 << 254) - 8
+    a |= 1 << 254
+    x, y = _ed_mul(_B, a)
+    return (y | ((x & 1) << 255)).to_bytes(32, "little")
+
+
+def slip10_private(seed: bytes, path: "Path") -> bytes:
+    i = hmac.new(b"ed25519 seed", seed, hashlib.sha512).digest()
+    k, c = i[:32], i[32:]
+    for index, hard in path.steps:
+        if not hard:
+            raise ValueError(f"SLIP-0010 ed25519 needs hardened path: {path.label}")
+        i = hmac.new(c, b"\x00" + k + struct.pack(">I", index | HARDENED), hashlib.sha512).digest()
+        k, c = i[:32], i[32:]
+    return k
 
 
 def eip55(addr: str) -> str:
@@ -398,7 +476,14 @@ class Chain:
         if self.kind == "eth":
             pub = coincurve.PublicKey.from_valid_secret(priv).format(compressed=False)
             return eth_address(pub)
+        if self.kind == "sol":
+            return b58raw(ed25519_pub(priv))
+        if self.kind == "trx":            # TRON: 0x41 + keccak(pub)[-20:], base58check
+            pub = coincurve.PublicKey.from_valid_secret(priv).format(compressed=False)
+            return b58check(b"\x41" + eth20(pub))
         pub = coincurve.PublicKey.from_valid_secret(priv).format(compressed=True)
+        if self.kind == "xrp":            # XRP: account id = hash160(pub), ripple alphabet
+            return b58check(b"\x00" + hash160(pub), XRP_B58)
         if self.kind == "p2wpkh":
             return p2wpkh(pub, self.hrp)
         if self.kind == "p2tr":
@@ -407,21 +492,43 @@ class Chain:
             return p2sh_p2wpkh(pub, self.version)
         return p2pkh(pub, self.version)
 
+    def priv(self, seed: bytes) -> bytes:
+        """Seed -> private key for this chain (ed25519 uses SLIP-0010)."""
+        if self.kind == "sol":
+            return slip10_private(seed, self.path)
+        return derive_priv(seed, self.path)
+
 
 def chain_set(which: str = "both") -> list[Chain]:
     eth = Chain("eth", "eth", PATHS["eth"][0])
     btc84 = Chain("btc84", "p2wpkh", PATHS["btc"][0], "bc", 0)
     btc44 = Chain("btc44", "p2pkh", PATHS["btc"][1], "bc", 0)
     btc49 = Chain("btc49", "p2sh", PATHS["btc"][2], "bc", 5)
-    ltc = Chain("ltc84", "p2wpkh", PATHS["ltc"][0], "ltc", 0)
+    ltc84 = Chain("ltc84", "p2wpkh", PATHS["ltc"][0], "ltc", 0)
+    ltc44 = Chain("ltc44", "p2pkh", PATHS["ltc"][1], "ltc", 48)
+    ltc49 = Chain("ltc49", "p2sh", PATHS["ltc"][2], "ltc", 50)
     doge = Chain("doge", "p2pkh", PATHS["doge"][0], "doge", 30)
-    trx = Chain("trx", "eth", PATHS["trx"][0])
+    trx = Chain("trx", "trx", PATHS["trx"][0])
+    xrp = Chain("xrp", "xrp", PATHS["xrp"][0])
+    sol = Chain("sol", "sol", PATHS["sol"][0])
     if which == "eth":
         return [eth]
     if which == "btc":
         return [btc84, btc44, btc49]
+    if which == "sol":
+        return [sol]
+    if which == "xrp":
+        return [xrp]
+    if which == "trx":
+        return [trx]
+    if which == "doge":
+        return [doge]
+    if which == "ltc":
+        return [ltc44, ltc49, ltc84]
     if which == "multi":
-        return [eth, btc84, ltc, doge, trx]
+        return [eth, btc84, ltc44, ltc49, doge, trx]
+    if which == "all":
+        return [eth, btc84, btc49, btc44, ltc44, ltc49, ltc84, doge, trx, xrp, sol]
     if which == "deep":
         # every path a real user plausibly used. Costs 2 extra derivations per
         # candidate (~3x slower) and removes the "valid phrase looked invalid"
@@ -435,5 +542,5 @@ def phrase_addresses(phrase: str, chains: Sequence[Chain], passphrase: str = "")
     seed = to_seed(phrase, passphrase)
     out = {}
     for ch in chains:
-        out[ch.name] = ch.address(derive_priv(seed, ch.path))
+        out[ch.name] = ch.address(ch.priv(seed))
     return out

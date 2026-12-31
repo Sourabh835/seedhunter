@@ -58,17 +58,10 @@ set "PYB=.venv\Scripts\python.exe"
 if errorlevel 1 goto :fail
 
 if not exist data\filters mkdir data\filters
-if not exist data\filters\btc_funded.npy (
-  echo [3/5] downloading 223 MB funded-address filter ...
-  %PYB% -c "import urllib.request as u; u.urlretrieve('https://github.com/saadahmed63847-gif/seedhunter/releases/download/filters-v1/btc_funded.npy', 'data/filters/btc_funded.npy'); u.urlretrieve('https://github.com/saadahmed63847-gif/seedhunter/releases/download/filters-v1/btc_funded.npy.json', 'data/filters/btc_funded.npy.json')"
-  if errorlevel 1 goto :fail
-)
-echo [4/5] verifying filter sha256
-%PYB% -c "import hashlib,sys; e=open('scripts/filters.sha256').read().split()[0]; g=hashlib.sha256(open('data/filters/btc_funded.npy','rb').read()).hexdigest(); print('filter sha256', 'OK' if e==g else 'MISMATCH'); sys.exit(0 if e==g else 1)"
-if errorlevel 1 (
-  echo Delete data\filters and run this file again.
-  goto :fail
-)
+echo [3/5] downloading funded-address filters: btc 223 MB, eth 14 MB, ltc 29 MB, doge 29 MB ...
+%PYB% scripts\get_filters.py --scope all
+if errorlevel 1 goto :fail
+echo [4/5] filters verified (sha256)
 
 echo [5/5] starting hunt - live output below ^(Ctrl+C to stop^)
 call scripts\run24.bat 2

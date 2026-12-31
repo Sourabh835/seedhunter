@@ -87,18 +87,47 @@ class Bloom:
 
 
 def add_stream(bloom_path: str, capacity: int, p: float = 1e-6, meta: dict | None = None):
-    """Builder used by `python -m seedhunter.bloom --build` (reads addrs on stdin)."""
+    """Builder used by `python -m seedhunter.bloom --build` (reads addrs on stdin).
+
+    Batched + vectorised: a per-address Python loop over 30M addresses takes
+    ~10 minutes, this does the bitset updates with numpy (~20x faster) while
+    producing the exact same filter bits (same blake2b double hashing).
+    """
     import sys
 
+    import numpy as np
+
     b = Bloom.sized_for(capacity, p)
+    nb, k, words = b.n_bits, b.k, b.words
     n = 0
+    batch: list[str] = []
+
+    def flush(items: list[str]) -> None:
+        m = len(items)
+        h1 = np.empty(m, dtype=np.uint64)
+        h2 = np.empty(m, dtype=np.uint64)
+        for j, a in enumerate(items):
+            d = hashlib.blake2b(a.encode("ascii", "ignore"), digest_size=16).digest()
+            h1[j] = int.from_bytes(d[:8], "little") % nb
+            h2[j] = (int.from_bytes(d[8:], "little") | 1) % nb
+        for i in range(k):
+            # h1/h2 are already < nb so i*h2 cannot wrap uint64 (i < 20)
+            idx = (h1 + np.uint64(i) * h2) % np.uint64(nb)
+            np.bitwise_or.at(words, idx >> np.uint64(6),
+                             np.uint64(1) << (idx & np.uint64(63)))
+
     for line in sys.stdin:
         a = line.strip().split("\t")[0]
         if a:
-            b.add(a)
+            batch.append(a)
             n += 1
+            if len(batch) >= 500_000:
+                flush(batch)
+                batch.clear()
             if n % 5_000_000 == 0:
                 print(f"  ... {n:,} addresses", file=sys.stderr, flush=True)
+    if batch:
+        flush(batch)
     b.count = n
     b.save(bloom_path, meta)
     print(json.dumps({"added": n, "bits": b.n_bits, "k": b.k,

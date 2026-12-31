@@ -15,7 +15,7 @@ HOURS="${1:-6}"
 WORKERS="${2:-2}"
 DB="${SEEDHUNTER_DB:-runtime/remote.db}"
 TOPUP="${TOPUP:-2000000}"
-SCOPE="${SCOPE:-deep}"
+SCOPE="${SCOPE:-all}"
 GEN="${GEN:-1}"
 SECONDS_RUN=$(awk "BEGIN{printf \"%d\", $HOURS*3600}")
 
@@ -32,46 +32,12 @@ import coincurve, Crypto, numpy
 PY
 python -c "import seedhunter, sys; print('   seedhunter ok', sys.version.split()[0])"
 
-# 2. bloom filter (223 MB release asset, skipped when already present) --------
-BASE_URL="${FILTER_BASE:-https://github.com/saadahmed63847-gif/seedhunter/releases/download/filters-v1}"
-if [ ! -s data/filters/btc_funded.npy ] || [ "$(wc -c < data/filters/btc_funded.npy)" -lt 100000000 ]; then
-  echo "   downloading bloom filter (223 MB) ..."
-  curl -fL --retry 5 --retry-all-errors --retry-delay 3 \
-    -o data/filters/btc_funded.npy "$BASE_URL/btc_funded.npy"
-  SZ=$(wc -c < data/filters/btc_funded.npy 2>/dev/null || echo 0)
-  if [ "$SZ" -lt 100000000 ]; then
-    echo "   !! filter download failed (${SZ} bytes)"
-    head -c 200 data/filters/btc_funded.npy 2>/dev/null; echo
-    exit 1
-  fi
-  echo "   filter ok: $(( SZ / 1048576 )) MB"
-else
-  echo "   filter present: $(du -h data/filters/btc_funded.npy | cut -f1)"
-fi
-# integrity: a truncated filter silently misses every address (no error at all)
-EXPECT=$(awk '{print $1}' scripts/filters.sha256 2>/dev/null)
-if [ -n "$EXPECT" ]; then
-  GOT=$(sha256sum data/filters/btc_funded.npy | awk '{print $1}')
-  if [ "$GOT" != "$EXPECT" ]; then
-    echo "   !! filter sha256 mismatch"
-    echo "      expected $EXPECT"
-    echo "      got      $GOT"
-    echo "      deleting corrupt filter and aborting"
-    rm -f data/filters/btc_funded.npy
-    exit 1
-  fi
-  echo "   filter sha256 ok"
-fi
-# count metadata; Bloom.load reads n_bits/k from this sidecar
-if [ ! -s data/filters/btc_funded.npy.json ]; then
-  curl -fsL --retry 5 --retry-all-errors -o data/filters/btc_funded.npy.json \
-    "$BASE_URL/btc_funded.npy.json" 2>/dev/null || true
-fi
-if ! grep -q n_bits data/filters/btc_funded.npy.json 2>/dev/null; then
-  printf '%s\n' '{"n_bits": 1782820859, "k": 20, "count": 24243351, "chain": "btc"}' \
-    > data/filters/btc_funded.npy.json
-fi
-echo "   filter_id=$EXPECT utxo_height=0"
+# 2. bloom filters (release assets; only families present in SCOPE are fetched) -
+BASE_URL="${FILTER_BASE:-https://github.com/saadahmed63847-gif/seedhunter/releases/download/filters-v2}"
+python -u scripts/get_filters.py --scope "$SCOPE" --base "$BASE_URL" || {
+  echo "   !! no filter could be loaded - aborting"
+  exit 1
+}
 
 # 3. corpora (skip the 133 MB leak list on short runs; markov works without it) -
 if [ ! -f data/corpus/scripture_bible.txt ]; then

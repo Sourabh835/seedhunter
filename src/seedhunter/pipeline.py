@@ -22,7 +22,11 @@ _last_empty = 0.0
 
 
 def _family(name: str) -> str:
-    return "btc" if name.startswith("btc") else name
+    if name.startswith("btc"):
+        return "btc"
+    if name.startswith("ltc"):
+        return "ltc"
+    return name
 
 
 def resolve_chains(scope: str, filter_paths: dict[str, str]) -> tuple[list[core.Chain], dict[str, str]]:
@@ -78,7 +82,7 @@ def _work(deadline: float, max_n: int) -> tuple[int, int, int]:
             seed = core.to_seed(phrase)
             phrases += 1
             for ch in CHAINS:
-                addr = ch.address(core.derive_priv(seed, ch.path))
+                addr = ch.address(ch.priv(seed))
                 derived += 1
                 if addr in FILTERS[ch.name]:
                     st.add_hit(idxs, phrase, ch.name, addr, source)

@@ -96,7 +96,7 @@ def check_phrase(phrase: str, chains: list[str] | None = None, passphrases=PASS_
             for a in range(accounts):
                 for i in range(addresses):
                     ch.path = core.Path(tmpl.format(a=a, i=i))
-                    addr = ch.address(core.derive_priv(seed, ch.path))
+                    addr = ch.address(ch.priv(seed))
                     bal, toks = lookup(name, addr)
                     if pause:
                         time.sleep(pause)

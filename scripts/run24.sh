@@ -7,6 +7,7 @@ cd "$(dirname "$0")/.." || exit 1
 W="${1:-$(nproc 2>/dev/null || echo 2)}"
 HOURS="${HOURS:-24}"
 TOPUP="${TOPUP:-500000}"; export TOPUP
+SCOPE="${SCOPE:-all}"; export SCOPE
 mkdir -p runtime
 echo "[run24] starting: workers=$W hours_per_block=$HOURS db=${SEEDHUNTER_DB:-runtime/remote.db}"
 while true; do

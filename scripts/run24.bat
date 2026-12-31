@@ -14,6 +14,6 @@ set "PYB=.venv\Scripts\python.exe"
 echo.
 echo == seedhunter block %DATE% %TIME% ^| workers %W% ==
 %PYB% -u -m seedhunter.cli gen --weak
-%PYB% -u -m seedhunter.cli run --workers %W% --seconds 86400 --scope deep --topup 500000
+%PYB% -u -m seedhunter.cli run --workers %W% --seconds 86400 --scope all --topup 500000
 timeout /t 5 /nobreak >nul
 goto loop
