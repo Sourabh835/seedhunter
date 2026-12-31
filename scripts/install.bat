@@ -53,6 +53,11 @@ if not exist .venv (
   if errorlevel 1 goto :fail
 )
 set "PYB=.venv\Scripts\python.exe"
+%PYB% -m pip --version >nul 2>nul
+if errorlevel 1 (
+  echo [2/5] pip missing in virtualenv - bootstrapping it
+  %PYB% -m ensurepip --upgrade >nul 2>nul
+)
 %PYB% -m pip install -q --upgrade pip
 %PYB% -m pip install -q -e .
 if errorlevel 1 goto :fail
