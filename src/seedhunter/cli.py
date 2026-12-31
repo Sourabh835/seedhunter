@@ -293,6 +293,19 @@ def cmd_verify(a) -> int:
     return 0
 
 
+def cmd_watch(a) -> int:
+    from . import notify
+    if a.once:
+        print(verify.watch_once(a.db, notify=notify, limit=a.limit))
+        return 0
+    print(f"watching used-but-empty wallets every {a.interval}s (Ctrl+C to stop)")
+    while True:
+        r = verify.watch_once(a.db, notify=notify, limit=a.limit)
+        print(f"[watch {time.strftime('%H:%M:%S')}] checked={r['checked']} live={r['live']}",
+              flush=True)
+        time.sleep(a.interval)
+
+
 def cmd_notify(a) -> int:
     from . import notify
 
@@ -453,6 +466,12 @@ def main(argv=None) -> int:
     v.add_argument("--deep", action="store_true",
                    help="full sweep: passphrases x paths x accounts+addresses (slow)")
     v.set_defaults(func=cmd_verify)
+
+    w = sub.add_parser("watch", help="poll used-but-empty wallets, alert if balance arrives")
+    w.add_argument("--interval", type=int, default=600, help="seconds between rounds")
+    w.add_argument("--limit", type=int, default=500)
+    w.add_argument("--once", action="store_true")
+    w.set_defaults(func=cmd_watch)
 
     s = sub.add_parser("stats", help="queue + filter + hit report")
     s.set_defaults(func=cmd_stats)
