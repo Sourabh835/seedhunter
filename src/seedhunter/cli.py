@@ -426,7 +426,9 @@ def main(argv=None) -> int:
     g.set_defaults(func=cmd_gen)
 
     r = sub.add_parser("run", help="run the search")
-    r.add_argument("--scope", default="both", choices=["eth", "btc", "both", "multi", "deep"])
+    r.add_argument("--scope", default="both",
+                   choices=["eth", "btc", "both", "multi", "deep", "all",
+                            "ltc", "doge", "trx", "xrp", "sol"])
     r.add_argument("--chain", help="comma list of exact filter chains")
     r.add_argument("--workers", type=int, default=2)
     r.add_argument("--seconds", type=int, default=0)
