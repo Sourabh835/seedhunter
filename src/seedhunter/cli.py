@@ -213,6 +213,18 @@ def cmd_run(a) -> int:
     if not filters:
         print("no filters in data/filters — run scripts/build_btc_filter.sh first")
         return 2
+    # Silence is dangerous: resolve_chains() only keeps chains that have a
+    # filter, so a chain with no filter is not derived at all. Say so out loud.
+    def _fam(n: str) -> str:
+        return "ltc" if n.startswith("ltc") else "btc" if n.startswith("btc") else n
+    try:
+        scope_chains = [c.name for c in core.chain_set(a.scope)]
+    except Exception:
+        scope_chains = []
+    missing = [c for c in scope_chains if not (c in filters or _fam(c) in filters)]
+    if missing:
+        print(f"note: no filter for {', '.join(missing)} — these chains are NOT searched",
+              flush=True)
     if a.chain:
         want = set(a.chain.split(","))
         filters = {k: v for k, v in filters.items() if k in want}
