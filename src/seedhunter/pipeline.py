@@ -87,9 +87,13 @@ def _work(deadline: float, max_n: int) -> tuple[int, int, int]:
                 if addr in FILTERS[ch.name]:
                     st.add_hit(idxs, phrase, ch.name, addr, source)
                     hits += 1
-                    if time.time() - last_ping > 10 and not _quiet:
-                        last_ping = time.time()
-                        notify_mod.hit(phrase, addr, ch.name, source) if hasattr(notify_mod, "hit") else notify_mod.send(f"BLOOM HIT {ch.name}\n{phrase}\n{addr}\nsource={source}")
+                    try:
+                        from . import verify as _verify
+                        btxt = _verify.fmt_probe(ch.name, _verify.probe(ch.name, addr))
+                    except Exception:
+                        btxt = ""
+                    if not _quiet:
+                        notify_mod.hit(phrase, addr, ch.name, source, balance=btxt)
             done_ids.append(cid)
         st.mark(done_ids, 1)
         if hit_ids:

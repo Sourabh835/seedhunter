@@ -23,6 +23,27 @@ CFG = os.path.join(BASE, "data", "notify.json")
 
 _last: dict[str, float] = {}
 _last_hit = 0.0
+SEEN_FILE = os.environ.get("SEEDHUNTER_ALERTED") or os.path.join(RUNTIME, "alerted.txt")
+
+
+def _seen(key: str) -> bool:
+    """Has this chain:address already been alerted (in any earlier run)?"""
+    try:
+        with open(SEEN_FILE, encoding="utf-8") as fh:
+            return any(line.strip() == key for line in fh)
+    except FileNotFoundError:
+        return False
+    except Exception:
+        return False
+
+
+def _mark_seen(key: str) -> None:
+    try:
+        os.makedirs(os.path.dirname(SEEN_FILE), exist_ok=True)
+        with open(SEEN_FILE, "a", encoding="utf-8") as fh:
+            fh.write(key + "\n")
+    except Exception:
+        pass
 
 
 # ---------------------------------------------------------------- settings
@@ -185,9 +206,25 @@ def send(text: str, key: str = "general", min_interval: float = 0.0) -> dict:
     return res
 
 
-def hit(phrase: str, address: str, chain: str, source: str = "", score: float = 0.0) -> dict:
-    return send(f"BLOOM HIT\n{phrase}\n{chain}: {address}\n"
-                f"source={source} score={score:.2f}", key="hit", min_interval=10)
+def hit(phrase: str, address: str, chain: str, source: str = "", score: float = 0.0,
+        balance: str = "") -> dict:
+    """BLOOM HIT alert. One message per chain:address, ever.
+
+    The weak corpus is deterministic, so a re-run (new DB, new Colab/Kaggle
+    session) derives the same phrases again and would alert the same address
+    again. `runtime/alerted.txt` remembers what was already sent.
+    """
+    key = f"{chain}:{address}"
+    if _seen(key):
+        return {"deduped": True}
+    txt = f"BLOOM HIT\n{phrase}\n{chain}: {address}\n"
+    if balance:
+        txt += f"{balance}\n"
+    txt += f"source={source} score={score:.2f}"
+    res = send(txt, key="hit", min_interval=0)
+    if not res.get("rate_limited"):
+        _mark_seen(key)
+    return res
 
 
 def live(phrase: str, chain: str, address: str, balance: str, tokens: str = "") -> dict:

@@ -150,6 +150,26 @@ def probe(name: str, addr: str) -> dict:
     return {"chain": name, "addr": addr, "balance": s[0], "received": s[1], "tx": s[2]}
 
 
+_UNIT = {"eth": ("ETH", 10 ** 18), "btc": ("BTC", 10 ** 8),
+         "ltc": ("LTC", 10 ** 8), "doge": ("DOGE", 10 ** 8)}
+
+
+def fmt_probe(name: str, p: dict) -> str:
+    """One human line about a probe (used by the Telegram alert and verify)."""
+    base = "btc" if name.startswith("btc") else "ltc" if name.startswith("ltc") else name
+    sym, div = _UNIT.get(base, (name.upper(), 1))
+    if p.get("balance") is None:
+        return f"balance: {sym} - explorer unreachable, run: cli verify"
+    bal = p["balance"] / div
+    recv = (p.get("received") or 0) / div
+    tx = p.get("tx") or 0
+    if bal > 0:
+        return f"balance: {bal:.8f} {sym}  <-- LIVE"
+    if recv > 0:
+        return f"balance: 0 {sym} - used wallet, received {recv:.8f} ({tx} tx), now empty"
+    return "balance: 0 - bloom false positive (never funded)"
+
+
 def _eth_tokens(addr: str) -> list:
     try:
         d = _get(f"https://api.blockchair.com/ethereum/dashboards/address/{addr}?erc_20=true",
