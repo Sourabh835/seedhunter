@@ -293,6 +293,19 @@ def cmd_verify(a) -> int:
     return 0
 
 
+def cmd_check(a) -> int:
+    from . import checker
+    if getattr(a, "file", None):
+        text = open(a.file, encoding="utf-8", errors="ignore").read()
+    elif getattr(a, "text", None):
+        text = a.text
+    else:
+        text = sys.stdin.read()
+    rows = checker.check_text(text, pause=a.pause)
+    print(f"\nreport saved: runtime/check_report.txt ({len(rows)} unique addresses)")
+    return 0
+
+
 def cmd_watch(a) -> int:
     from . import notify
     if a.once:
@@ -472,6 +485,12 @@ def main(argv=None) -> int:
     w.add_argument("--limit", type=int, default=500)
     w.add_argument("--once", action="store_true")
     w.set_defaults(func=cmd_watch)
+
+    ck = sub.add_parser("check", help="paste bot messages -> extract addresses -> balances")
+    ck.add_argument("--file", help="text file with the pasted messages")
+    ck.add_argument("--text", help="messages as a string")
+    ck.add_argument("--pause", type=float, default=0.15)
+    ck.set_defaults(func=cmd_check)
 
     s = sub.add_parser("stats", help="queue + filter + hit report")
     s.set_defaults(func=cmd_stats)

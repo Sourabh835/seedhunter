@@ -143,6 +143,49 @@ def _eth_stats(addr: str) -> tuple[int, int | None, int | None] | None:
     return bal, None, tx
 
 
+def _trx_stats(addr: str) -> tuple[int, int | None, int | None] | None:
+    try:
+        body = json.dumps({"address": addr, "visible": True}).encode()
+        req = urllib.request.Request("https://api.trongrid.io/wallet/getaccount", data=body,
+                                     headers={**UA, "Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=20) as r:
+            d = json.load(r)
+        return int(d.get("balance") or 0), None, None
+    except Exception:
+        return None
+
+
+def _xrp_stats(addr: str) -> tuple[int, int | None, int | None] | None:
+    try:
+        body = json.dumps({"method": "account_info", "params": [
+            {"account": addr, "ledger_index": "validated", "strict": True}]}).encode()
+        for url in ("https://xrplcluster.com", "https://s1.ripple.com:51234"):
+            try:
+                req = urllib.request.Request(url, data=body,
+                                             headers={**UA, "Content-Type": "application/json"})
+                with urllib.request.urlopen(req, timeout=20) as r:
+                    d = json.load(r)
+                return int(d["result"]["account_data"]["Balance"]), None, None
+            except Exception:
+                continue
+        return None
+    except Exception:
+        return None
+
+
+def _sol_stats(addr: str) -> tuple[int, int | None, int | None] | None:
+    try:
+        body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "getBalance",
+                           "params": [addr]}).encode()
+        req = urllib.request.Request("https://api.mainnet-beta.solana.com", data=body,
+                                     headers={**UA, "Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=20) as r:
+            d = json.load(r)
+        return int(d["result"]["value"]), None, None
+    except Exception:
+        return None
+
+
 def probe(name: str, addr: str) -> dict:
     """One address, one chain: balance + lifetime received + tx count.
 
@@ -159,6 +202,12 @@ def probe(name: str, addr: str) -> dict:
         s = _ltc_stats(addr)
     elif name == "doge":
         s = _doge_stats(addr)
+    elif name == "trx":
+        s = _trx_stats(addr)
+    elif name == "xrp":
+        s = _xrp_stats(addr)
+    elif name == "sol":
+        s = _sol_stats(addr)
     else:
         s = None
     if s is None:
@@ -167,7 +216,8 @@ def probe(name: str, addr: str) -> dict:
 
 
 _UNIT = {"eth": ("ETH", 10 ** 18), "btc": ("BTC", 10 ** 8),
-         "ltc": ("LTC", 10 ** 8), "doge": ("DOGE", 10 ** 8)}
+         "ltc": ("LTC", 10 ** 8), "doge": ("DOGE", 10 ** 8),
+         "trx": ("TRX", 10 ** 6), "xrp": ("XRP", 10 ** 6), "sol": ("SOL", 10 ** 9)}
 
 
 def fmt_probe(name: str, p: dict) -> str:
@@ -185,7 +235,10 @@ def fmt_probe(name: str, p: dict) -> str:
         return f"balance: 0 {sym} - used wallet, received {recv:.8f} ({tx} tx), now empty"
     if tx:
         return f"balance: 0 {sym} - used wallet, {tx} tx, now empty"
-    return "balance: 0 - bloom false positive (never funded)"
+    if p.get("received") is not None or p.get("tx") is not None:
+        if recv == 0 or tx == 0:
+            return "balance: 0 - bloom false positive (never funded)"
+    return f"balance: 0 {sym} - no funds (history not tracked)"
 
 
 def _eth_tokens(addr: str) -> list:
