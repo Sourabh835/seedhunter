@@ -66,5 +66,8 @@ fi
 python -u -m seedhunter.cli run --workers "$WORKERS" --seconds "$SECONDS_RUN" \
   --scope "$SCOPE" --topup "$TOPUP"
 
+# 6. check the bloom hits against real explorers (one API call each, no login) ---
+python -u -m seedhunter.cli verify --limit 500 2>&1 || true
+
 echo "== done =="
 python -u -m seedhunter.cli stats >/dev/null 2>&1 || true

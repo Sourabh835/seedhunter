@@ -36,7 +36,7 @@ python -m seedhunter.cli gen --all-text --patterns \
        --breach data/corpus/breach_sample.txt \
        --markov data/corpus/quotes.txt --markov-n 20000
 python -m seedhunter.cli run --workers 2 --seconds 3600
-python -m seedhunter.cli verify                     # confirm real balances via API
+python -m seedhunter.cli verify                     # check hit addresses on real explorers (add --deep for full sweep)
 python -m seedhunter.cli stats                      # queue + hits
 python -m seedhunter.daily --gen --mine --seconds 3600   # cron entry point
 ```

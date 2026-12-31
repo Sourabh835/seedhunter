@@ -287,7 +287,8 @@ NOT COVERED (different scheme, needs another engine):
 
 def cmd_verify(a) -> int:
     from . import notify
-    n = verify.verify_pending(a.db, limit=a.limit, notify=notify)
+    n = verify.verify_pending(a.db, limit=a.limit, notify=notify,
+                              deep=getattr(a, "deep", False))
     print(f"confirmed live: {n}")
     return 0
 
@@ -449,6 +450,8 @@ def main(argv=None) -> int:
 
     v = sub.add_parser("verify", help="verify pending bloom hits")
     v.add_argument("--limit", type=int, default=20)
+    v.add_argument("--deep", action="store_true",
+                   help="full sweep: passphrases x paths x accounts+addresses (slow)")
     v.set_defaults(func=cmd_verify)
 
     s = sub.add_parser("stats", help="queue + filter + hit report")

@@ -6,9 +6,14 @@ tests/test_no_false_negatives.py:
 1. Re-derive from the PHRASE, never trust the address that hit the filter.
 2. Sweep the full matrix: BIP39 passphrase candidates x account 0..N x
    address index 0..N x every derivation path we believe people use.
-3. Two independent APIs for BTC; Blockchair for ETH **including ERC-20**,
-   because a 0-ETH address can still hold a large token balance.
+3. Chain-appropriate explorers: mempool.space + blockstream for BTC,
+   litecoinspace.org for LTC, blockcypher for DOGE, public RPC for ETH
+   (Blockchair for ERC-20 when it is not rate-limiting us).
 4. Never report "empty" from one failed request — retry before concluding.
+
+`probe()` is the fast path: one lookup on the address that actually hit the
+filter, which also tells "used wallet, now empty" (received > 0) apart from a
+plain bloom false positive (received == 0). `--deep` runs the full sweep.
 """
 from __future__ import annotations
 
@@ -30,8 +35,12 @@ MATRIX = {
     "btc44": ("p2pkh",  "m/44'/0'/{a}'/0/{i}",  "bc", 0),
     "btc49": ("p2sh",   "m/49'/0'/{a}'/0/{i}",  "bc", 5),
     "ltc84": ("p2wpkh", "m/84'/2'/{a}'/0/{i}",  "ltc", 0),
+    "ltc44": ("p2pkh",  "m/44'/2'/{a}'/0/{i}",  "ltc", 48),
+    "ltc49": ("p2sh",   "m/49'/2'/{a}'/0/{i}",  "ltc", 50),
     "doge":  ("p2pkh",  "m/44'/3'/{a}'/0/{i}",  "doge", 30),
 }
+
+ETH_RPCS = ("https://ethereum-rpc.publicnode.com", "https://cloudflare-eth.com")
 
 
 def _get(url: str, timeout: int = 25, retries: int = 3):
@@ -47,34 +56,116 @@ def _get(url: str, timeout: int = 25, retries: int = 3):
     raise last  # type: ignore[misc]
 
 
-def _btc_net(addr: str) -> int | None:
-    """sats on chain, from two independent explorers; None if both fail."""
-    for url, key in ((f"https://mempool.space/api/address/{addr}", "chain_stats"),
-                     (f"https://blockstream.info/api/address/{addr}", "chain_stats")):
-        try:
-            d = _get(url, retries=2)
-            cs = d.get(key, {})
-            return int(cs.get("funded_txo_sum", 0)) - int(cs.get("spent_txo_sum", 0))
-        except Exception:
-            continue
+def _esplora(url: str) -> tuple[int, int, int] | None:
+    """(balance, received, tx_count) in the chain's smallest unit."""
+    try:
+        cs = _get(url, retries=2).get("chain_stats", {})
+        recv = int(cs.get("funded_txo_sum", 0))
+        return recv - int(cs.get("spent_txo_sum", 0)), recv, int(cs.get("tx_count", 0))
+    except Exception:
+        return None
+
+
+def _btc_stats(addr: str) -> tuple[int, int, int] | None:
+    for url in (f"https://mempool.space/api/address/{addr}",
+                f"https://blockstream.info/api/address/{addr}"):
+        s = _esplora(url)
+        if s is not None:
+            return s
     return None
 
 
-def _eth_net(addr: str) -> tuple[int | None, list]:
+def _ltc_stats(addr: str) -> tuple[int, int, int] | None:
+    for url in (f"https://litecoinspace.org/api/address/{addr}",
+                f"https://blockstream.info/litecoin/api/address/{addr}"):
+        s = _esplora(url)
+        if s is not None:
+            return s
+    return None
+
+
+def _doge_stats(addr: str) -> tuple[int, int, int] | None:
     try:
-        d = _get(f"https://api.blockchair.com/ethereum/dashboards/address/{addr}?erc_20=true")
-        node = d["data"][addr.lower()]
-        return int(node["address"]["balance"]), node.get("erc_20") or []
+        d = _get(f"https://api.blockcypher.com/v1/doge/main/addrs/{addr}/balance", retries=2)
+        return int(d.get("balance") or 0), int(d.get("total_received") or 0), int(d.get("n_tx") or 0)
     except Exception:
-        return None, []
+        pass
+    try:
+        d = _get(f"https://dogechain.info/api/v1/address/balance/{addr}", retries=2)
+        koinu = int(round(float(d.get("balance") or 0) * 1e8))
+        return koinu, koinu, 0
+    except Exception:
+        return None
+
+
+def _rpc_balance(url: str, addr: str) -> int:
+    body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "eth_getBalance",
+                       "params": [addr, "latest"]}).encode()
+    req = urllib.request.Request(url, data=body, headers={**UA, "Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=20) as r:
+        d = json.load(r)
+    if "result" not in d:
+        raise ValueError(d.get("error"))
+    return int(d["result"], 16)
+
+
+def _eth_stats(addr: str) -> tuple[int, int | None, int | None] | None:
+    bal = None
+    for url in ETH_RPCS:
+        try:
+            bal = _rpc_balance(url, addr)
+            break
+        except Exception:
+            continue
+    if bal is None:
+        return None
+    # ERC-20 + tx count are nice-to-have; Blockchair is often rate-limited
+    recv = tx = None
+    try:
+        d = _get(f"https://api.blockchair.com/ethereum/dashboards/address/{addr}?erc_20=true",
+                 timeout=15, retries=1)
+        node = d["data"][addr.lower()]["address"]
+        recv, tx = int(node.get("received", 0)), int(node.get("transaction_count", 0))
+    except Exception:
+        pass
+    return bal, recv, tx
+
+
+def probe(name: str, addr: str) -> dict:
+    """One address, one chain: balance + lifetime received + tx count.
+
+    balance None  -> explorers unreachable (do NOT call it empty)
+    received > 0  -> the address was really used at some point (a real wallet
+                     that has since been emptied), not a bloom false positive
+    received == 0 -> nothing ever arrived; bloom false positive
+    """
+    if name == "eth":
+        s = _eth_stats(addr)
+    elif name.startswith("btc"):
+        s = _btc_stats(addr)
+    elif name.startswith("ltc"):
+        s = _ltc_stats(addr)
+    elif name == "doge":
+        s = _doge_stats(addr)
+    else:
+        s = None
+    if s is None:
+        return {"chain": name, "addr": addr, "balance": None, "received": None, "tx": None}
+    return {"chain": name, "addr": addr, "balance": s[0], "received": s[1], "tx": s[2]}
+
+
+def _eth_tokens(addr: str) -> list:
+    try:
+        d = _get(f"https://api.blockchair.com/ethereum/dashboards/address/{addr}?erc_20=true",
+                 timeout=15, retries=1)
+        return d["data"][addr.lower()].get("erc_20") or []
+    except Exception:
+        return []
 
 
 def lookup_default(name: str, addr: str) -> tuple[int | None, list]:
-    if name == "eth":
-        return _eth_net(addr)
-    if name in ("btc84", "btc44", "btc49"):
-        return _btc_net(addr), []
-    return None, []
+    p = probe(name, addr)
+    return p["balance"], (_eth_tokens(addr) if name == "eth" and p["balance"] is not None else [])
 
 
 def check_phrase(phrase: str, chains: list[str] | None = None, passphrases=PASS_PHRASES,
@@ -109,15 +200,26 @@ def check_phrase(phrase: str, chains: list[str] | None = None, passphrases=PASS_
     return found
 
 
-def verify_pending(db_path: str, limit: int = 20, notify=None) -> int:
+def verify_pending(db_path: str, limit: int = 20, notify=None, deep: bool = False,
+                   pause: float = 0.32) -> int:
+    """Check the addresses that hit the filter, one API call each.
+
+    fast (default): probe the hit address itself -> 3 verdicts (LIVE / used-empty
+    / false positive). deep: also run the full passphrase x path x account sweep
+    and report any funded sibling address.
+    """
     st = Store(db_path)
     rows = st.pending_hits()[:limit]
     confirmed = 0
     for hid, phrase, chain, addr, _source in rows:
-        # the filter chain narrows the sweep but never limits it: a phrase found
-        # via btc84 still gets the eth/49'/44' check, because the wallet the user
-        # actually used may be on another path.
-        hits = check_phrase(phrase)
+        p = probe(chain, addr)
+        if p["balance"] is None:
+            print(f"  ?  {chain:6} {addr}  explorers unreachable — left pending")
+            continue
+        hits = check_phrase(phrase, pause=pause) if deep else []
+        if not hits and p["balance"]:
+            hits = [{"chain": chain, "addr": addr, "bal": str(p["balance"]), "tokens": "[]",
+                     "path": "(hit address)", "passphrase": ""}]
         if hits:
             first = hits[0]
             st.db.execute("UPDATE hits SET balance=?, tokens=? WHERE id=?",
@@ -130,5 +232,11 @@ def verify_pending(db_path: str, limit: int = 20, notify=None) -> int:
                 notify.send(msg)
             confirmed += 1
         else:
-            st.db.execute("UPDATE hits SET balance='0' WHERE id=?", (hid,))
+            st.db.execute("UPDATE hits SET balance='0', tokens=? WHERE id=?",
+                          (json.dumps(p), hid))
+            if p["received"]:
+                print(f"  ~  {chain:6} {addr}  used wallet, now empty "
+                      f"(received={p['received']}, tx={p['tx']})")
+            else:
+                print(f"  .  {chain:6} {addr}  bloom false positive (never funded)")
     return confirmed
