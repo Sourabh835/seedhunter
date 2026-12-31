@@ -11,9 +11,10 @@ Everything here was run and measured on this machine; numbers below are real.
 ## Install
 
 **Windows (one click):** download `scripts/install.bat` from this repo, double-click it.
-It clones the repo to `%USERPROFILE%\seedhunter`, makes a virtualenv, installs the
-package, downloads the 223 MB filter (sha256-checked) and opens the dashboard at
-<http://127.0.0.1:8000>. Later runs: double-click `SeedHunter.bat` in the repo folder.
+It clones the repo to `%USERPROFILE%\seedhunter` (ZIP fallback when `git` is missing),
+makes a virtualenv, installs the package, downloads every funded-address filter
+(btc 223 MB + eth 14 MB + ltc 29 MB + doge 29 MB, sha256-checked) and starts the
+forever hunt right there in the same window (`run24.bat`). Stop with Ctrl+C.
 
 **Manual:**
 
@@ -39,6 +40,24 @@ python -m seedhunter.cli verify                     # confirm real balances via 
 python -m seedhunter.cli stats                      # queue + hits
 python -m seedhunter.daily --gen --mine --seconds 3600   # cron entry point
 ```
+
+## Chains & filters
+
+One phrase is derived along every path a real wallet uses, and each address is
+checked against that chain's bloom filter (RAM compare, no network):
+
+| chain | paths | filter in release `filters-v2` |
+|---|---|---|
+| BTC | `m/84'/0'/0'/0/0` (bc1), `m/44'/0'/0'/0/0` (1), `m/49'/0'/0'/0/0` (3) | 24,243,351 addrs (223 MB) |
+| ETH (+BNB Smart Chain) | `m/44'/60'/0'/0/0` | 3,465,939 addrs (14 MB) |
+| LTC | `m/44'` (L), `m/49'` (M), `m/84'` (ltc1) | 8,201,582 addrs (29 MB) |
+| DOGE | `m/44'/3'/0'/0/0` | 6,781,275 addrs (29 MB) |
+| TRX / XRP / SOL | `m/44'/195'`, `m/44'/144'`, `m/44'/501'/0'/0'` | derivation tested; no free address dump found yet |
+
+`--scope` picks the chains: `deep` (eth + 3 btc paths), `multi` (eth + btc84 + ltc + doge + trx),
+`all` (every chain with a filter), or a single chain (`eth`, `btc`, `ltc`, `doge`, `trx`, `xrp`, `sol`).
+Chains without a loaded filter are skipped with a note, never fatal.
+`python scripts/get_filters.py --scope all` downloads and verifies whatever the scope needs.
 
 ## Dashboard (web UI, no dependencies)
 
