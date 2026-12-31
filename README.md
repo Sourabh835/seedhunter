@@ -39,6 +39,7 @@ python -m seedhunter.cli run --workers 2 --seconds 3600
 python -m seedhunter.cli verify                     # check hit addresses on real explorers (add --deep for full sweep)
 python -m seedhunter.cli stats                      # queue + hits
 python -m seedhunter.cli check --file hits.txt      # paste bot messages -> balances (LIVE / used-empty / dead)
+python -m seedhunter.cli harvest --file logs.txt    # stealer logs / dumps -> BIP39 seeds -> balances
 scripts\check_balances.bat                          # same thing as a Windows desktop app (paste -> Check)
 python -m seedhunter.daily --gen --mine --seconds 3600   # cron entry point
 ```
