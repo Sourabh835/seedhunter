@@ -125,10 +125,22 @@ def _eth_stats(addr: str) -> tuple[int, int | None, int | None] | None:
             continue
     if bal is None:
         return None
-    # ERC-20 + received/tx live on Blockchair, which rate-limits hard; the
-    # balance is what decides a hit, so do not stall the check on it. --deep
-    # calls _eth_tokens separately.
-    return bal, None, None
+    # ERC-20 + received live on Blockchair, which rate-limits hard; the balance
+    # is what decides a hit. tx count comes from the node (cheap) so a 0-ETH
+    # address can still be called "used" instead of "never funded".
+    tx = None
+    for url in ETH_RPCS:
+        try:
+            body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "eth_getTransactionCount",
+                               "params": [addr, "latest"]}).encode()
+            req = urllib.request.Request(url, data=body,
+                                         headers={**UA, "Content-Type": "application/json"})
+            with urllib.request.urlopen(req, timeout=20) as r:
+                tx = int(json.load(r)["result"], 16)
+            break
+        except Exception:
+            continue
+    return bal, None, tx
 
 
 def probe(name: str, addr: str) -> dict:
@@ -171,6 +183,8 @@ def fmt_probe(name: str, p: dict) -> str:
         return f"balance: {bal:.8f} {sym}  <-- LIVE"
     if recv > 0:
         return f"balance: 0 {sym} - used wallet, received {recv:.8f} ({tx} tx), now empty"
+    if tx:
+        return f"balance: 0 {sym} - used wallet, {tx} tx, now empty"
     return "balance: 0 - bloom false positive (never funded)"
 
 
