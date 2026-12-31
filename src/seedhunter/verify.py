@@ -56,10 +56,10 @@ def _get(url: str, timeout: int = 25, retries: int = 3):
     raise last  # type: ignore[misc]
 
 
-def _esplora(url: str) -> tuple[int, int, int] | None:
+def _esplora(url: str, timeout: int = 15) -> tuple[int, int, int] | None:
     """(balance, received, tx_count) in the chain's smallest unit."""
     try:
-        cs = _get(url, retries=2).get("chain_stats", {})
+        cs = _get(url, retries=2, timeout=timeout).get("chain_stats", {})
         recv = int(cs.get("funded_txo_sum", 0))
         return recv - int(cs.get("spent_txo_sum", 0)), recv, int(cs.get("tx_count", 0))
     except Exception:
@@ -67,9 +67,11 @@ def _esplora(url: str) -> tuple[int, int, int] | None:
 
 
 def _btc_stats(addr: str) -> tuple[int, int, int] | None:
-    for url in (f"https://mempool.space/api/address/{addr}",
-                f"https://blockstream.info/api/address/{addr}"):
-        s = _esplora(url)
+    # blockstream first: mempool.space hangs on some networks (100% packet loss
+    # on the TLS handshake), and a hung explorer must not stall the whole check
+    for url, to in ((f"https://blockstream.info/api/address/{addr}", 15),
+                    (f"https://mempool.space/api/address/{addr}", 10)):
+        s = _esplora(url, timeout=to)
         if s is not None:
             return s
     return None
@@ -119,16 +121,10 @@ def _eth_stats(addr: str) -> tuple[int, int | None, int | None] | None:
             continue
     if bal is None:
         return None
-    # ERC-20 + tx count are nice-to-have; Blockchair is often rate-limited
-    recv = tx = None
-    try:
-        d = _get(f"https://api.blockchair.com/ethereum/dashboards/address/{addr}?erc_20=true",
-                 timeout=15, retries=1)
-        node = d["data"][addr.lower()]["address"]
-        recv, tx = int(node.get("received", 0)), int(node.get("transaction_count", 0))
-    except Exception:
-        pass
-    return bal, recv, tx
+    # ERC-20 + received/tx live on Blockchair, which rate-limits hard; the
+    # balance is what decides a hit, so do not stall the check on it. --deep
+    # calls _eth_tokens separately.
+    return bal, None, None
 
 
 def probe(name: str, addr: str) -> dict:
