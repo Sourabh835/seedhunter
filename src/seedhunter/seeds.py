@@ -129,7 +129,7 @@ def check(phrases, chains=None, accounts=(0,), filters=None) -> list[dict]:
 # ------------------------------------------------------------- balances
 
 DEFAULT_CHAINS = ("eth", "btc84", "btc44", "btc49", "ltc84", "ltc44", "ltc49",
-                  "doge", "trx", "xrp", "sol")
+                  "doge", "trx", "xrp", "sol", "sol_legacy", "sol_acc1")
 
 
 def _with_account(path: core.Path, acc: int) -> core.Path:

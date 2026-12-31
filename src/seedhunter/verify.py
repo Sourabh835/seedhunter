@@ -206,7 +206,7 @@ def probe(name: str, addr: str) -> dict:
         s = _trx_stats(addr)
     elif name == "xrp":
         s = _xrp_stats(addr)
-    elif name == "sol":
+    elif name.startswith("sol"):
         s = _sol_stats(addr)
     else:
         s = None
@@ -222,7 +222,8 @@ _UNIT = {"eth": ("ETH", 10 ** 18), "btc": ("BTC", 10 ** 8),
 
 def fmt_probe(name: str, p: dict) -> str:
     """One human line about a probe (used by the Telegram alert and verify)."""
-    base = "btc" if name.startswith("btc") else "ltc" if name.startswith("ltc") else name
+    base = ("btc" if name.startswith("btc") else "ltc" if name.startswith("ltc")
+            else "sol" if name.startswith("sol") else name)
     sym, div = _UNIT.get(base, (name.upper(), 1))
     if p.get("balance") is None:
         return f"balance: {sym} - explorer unreachable, run: cli verify"

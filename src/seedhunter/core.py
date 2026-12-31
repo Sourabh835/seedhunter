@@ -250,7 +250,7 @@ PATHS = {
     "doge": [Path("m/44'/3'/0'/0/0")],
     "trx": [Path("m/44'/195'/0'/0/0")],
     "xrp": [Path("m/44'/144'/0'/0/0")],
-    "sol": [Path("m/44'/501'/0'/0'")],
+    "sol": [Path("m/44'/501'/0'/0'"), Path("m/44'/501'/0'"), Path("m/44'/501'/1'/0'")],
 }
 
 
@@ -511,12 +511,14 @@ def chain_set(which: str = "both") -> list[Chain]:
     trx = Chain("trx", "trx", PATHS["trx"][0])
     xrp = Chain("xrp", "xrp", PATHS["xrp"][0])
     sol = Chain("sol", "sol", PATHS["sol"][0])
+    sol_legacy = Chain("sol_legacy", "sol", PATHS["sol"][1])   # Sollet / old web wallets
+    sol_acc1 = Chain("sol_acc1", "sol", PATHS["sol"][2])       # account index 1
     if which == "eth":
         return [eth]
     if which == "btc":
         return [btc84, btc44, btc49]
     if which == "sol":
-        return [sol]
+        return [sol, sol_legacy, sol_acc1]
     if which == "xrp":
         return [xrp]
     if which == "trx":
@@ -528,7 +530,8 @@ def chain_set(which: str = "both") -> list[Chain]:
     if which == "multi":
         return [eth, btc84, ltc44, ltc49, doge, trx]
     if which == "all":
-        return [eth, btc84, btc49, btc44, ltc44, ltc49, ltc84, doge, trx, xrp, sol]
+        return [eth, btc84, btc49, btc44, ltc44, ltc49, ltc84, doge, trx, xrp,
+                sol, sol_legacy, sol_acc1]
     if which == "deep":
         # every path a real user plausibly used. Costs 2 extra derivations per
         # candidate (~3x slower) and removes the "valid phrase looked invalid"

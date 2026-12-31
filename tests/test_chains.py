@@ -28,6 +28,8 @@ REF = {
     "trx": "TUEZSdKsoDHQMeZwihtdoBiN46zxhGWYdH",
     "xrp": "rHsMGQEkVNJmpGWs8XUBoTBiAAbwxZN5v3",
     "sol": "HAgk14JpMQLgt6rVgv7cBQFJWFto5Dqxi472uT3DKpqk",
+    "sol_legacy": "GjJyeC1r2RgkuoCWMyPYkCWSGSGLcz266EaAkLA27AhL",
+    "sol_acc1": "Hh8QwFUA6MtVu1qAoq12ucvFHNwCcVTV7hpWjeY1Hztb",
     "eth": "0x9858EfFD232B4033E47d90003D41EC34EcaEda94",
     # BNB Smart Chain uses the Ethereum derivation + address for the same seed.
 }

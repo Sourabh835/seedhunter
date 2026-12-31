@@ -26,6 +26,8 @@ def _family(name: str) -> str:
         return "btc"
     if name.startswith("ltc"):
         return "ltc"
+    if name.startswith("sol"):
+        return "sol"
     return name
 
 
