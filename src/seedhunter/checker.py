@@ -133,14 +133,20 @@ def render(rows: list[dict]) -> str:
     return "\n".join(lines)
 
 
-def check_text(text: str, pause: float = 0.1, quiet: bool = False) -> list[dict]:
-    rows = check(text, pause=pause)
+def save_report(rows: list[dict]) -> str:
+    """Write runtime/check_report.txt + .json, return the report text."""
     report = render(rows)
-    if not quiet:
-        print(report)
     os.makedirs(RUNTIME, exist_ok=True)
     with open(os.path.join(RUNTIME, "check_report.txt"), "w", encoding="utf-8") as fh:
         fh.write(report + "\n")
     with open(os.path.join(RUNTIME, "check_report.json"), "w", encoding="utf-8") as fh:
         json.dump(rows, fh, indent=1)
+    return report
+
+
+def check_text(text: str, pause: float = 0.1, quiet: bool = False) -> list[dict]:
+    rows = check(text, pause=pause)
+    report = save_report(rows)
+    if not quiet:
+        print(report)
     return rows
