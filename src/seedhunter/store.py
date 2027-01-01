@@ -12,6 +12,8 @@ import sqlite3
 import struct
 import time
 
+_RAND_CURSOR: dict[str, int] = {}   # per-process random-walk cursor
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS cand(
   id INTEGER PRIMARY KEY, h BLOB UNIQUE NOT NULL,
@@ -102,29 +104,37 @@ class Store:
         return self.db.total_changes - before
 
     def _pick_random(self, n: int) -> list[tuple[int, bytes, str]]:
-        """Random-order pick: start at a random id each batch (SEEDHUNTER_SHUFFLE=1)."""
+        """Random-order pick: random start, then walk forward; re-randomise when
+        the walk runs out (SEEDHUNTER_SHUFFLE=1). Cheap: rowid scan, no sort."""
         import random as _r
-        row = self.db.execute("SELECT MIN(id), MAX(id) FROM cand WHERE status=0").fetchone()
-        if not row or row[1] is None:
+        hi_row = self.db.execute("SELECT MAX(id) FROM cand").fetchone()
+        if not hi_row or hi_row[0] is None:
             return []
-        lo, hi = row
-        for _ in range(4):
-            start = _r.randint(lo, hi)
-            rows = self.db.execute(
-                "SELECT id,h,source FROM cand WHERE status=0 AND id>=? ORDER BY id LIMIT ?",
-                (start, n)).fetchall()
-            if not rows:
-                rows = self.db.execute(
-                    "SELECT id,h,source FROM cand WHERE status=0 ORDER BY id LIMIT ?",
-                    (n,)).fetchall()
-            if not rows:
-                return []
-            self.db.execute("BEGIN IMMEDIATE")
-            self.db.execute("UPDATE cand SET status=2 WHERE id>=? AND id<=? AND status=0",
-                            (rows[0][0], rows[-1][0]))
-            self.db.execute("COMMIT")
-            return rows
-        return []
+        hi = hi_row[0]
+        # per-process cursor (a shared meta cursor made both workers claim the
+        # same rows -> they duplicated each other's work, 2x slower)
+        cur = _RAND_CURSOR.get(self.path, 0)
+        if cur < 1 or cur > hi:
+            cur = _r.randint(1, hi)
+        rows = []
+        for _ in range(3):
+            raw = self.db.execute(
+                "SELECT id,h,source,status FROM cand WHERE id>=? ORDER BY id LIMIT ?",
+                (cur, n * 4)).fetchall()
+            rows = [(r[0], r[1], r[2]) for r in raw if r[3] == 0][:n]
+            if rows:
+                break
+            cur = 1                       # wrapped: continue from the top
+        if not rows:
+            return []
+        self.db.execute("BEGIN IMMEDIATE")
+        # rows are the first n pending ids from `cur`, so this range holds
+        # exactly them (no orphans) and costs one statement
+        self.db.execute("UPDATE cand SET status=2 WHERE id>=? AND id<=? AND status=0",
+                        (cur, rows[-1][0]))
+        self.db.execute("COMMIT")
+        _RAND_CURSOR[self.path] = rows[-1][0] + 1
+        return rows
 
     def pick(self, n: int) -> list[tuple[int, bytes, str]]:
         """Walk one source at a time past a cursor; switch source only when drained.
