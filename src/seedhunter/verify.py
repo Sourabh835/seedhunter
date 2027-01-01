@@ -150,7 +150,12 @@ def _trx_stats(addr: str) -> tuple[int, int | None, int | None] | None:
                                      headers={**UA, "Content-Type": "application/json"})
         with urllib.request.urlopen(req, timeout=20) as r:
             d = json.load(r)
-        return int(d.get("balance") or 0), None, None
+        op = (d.get("owner_permission") or {}).get("keys") or []
+        ap = d.get("active_permission") or []
+        info = {"address": addr,
+                "owner_key": (op[0].get("address") if op else addr),
+                "active_key": ((ap[0].get("keys") or [{}])[0].get("address") if ap else addr)}
+        return int(d.get("balance") or 0), None, None, info
     except Exception:
         return None
 
@@ -250,6 +255,8 @@ def fmt_probe(name: str, p: dict) -> str:
             tag = f"  [{eligibility.sol(inf)}]"
         elif inf and base == "xrp":
             tag = f"  [{eligibility.xrp(inf)}]"
+        elif inf and base == "trx":
+            tag = f"  [{eligibility.trx(inf)}]"
         return f"balance: {bal:.8f} {sym}  <-- LIVE{tag}"
     if recv > 0:
         return f"balance: 0 {sym} - used wallet, received {recv:.8f} ({tx} tx), now empty"
@@ -339,16 +346,17 @@ def _sol_tokens(owner: str) -> list:
 
 
 def lookup_default(name: str, addr: str) -> tuple[int | None, list]:
+    """Native balance + token holdings. Tokens are checked even when the native
+    balance is 0: a wallet can hold USDT/USDC with no native coin at all."""
     p = probe(name, addr)
     bal = p["balance"]
     toks = []
-    if bal:
-        if name == "eth":
-            toks = _eth_tokens(addr) + _eth_token_balances(addr)
-        elif name.startswith("sol"):
-            toks = _sol_tokens(addr)
-        elif name == "trx":
-            toks = _trx_tokens(addr)
+    if name == "eth":
+        toks = (_eth_tokens(addr) if bal else []) + _eth_token_balances(addr)
+    elif name.startswith("sol"):
+        toks = _sol_tokens(addr)
+    elif name == "trx":
+        toks = _trx_tokens(addr)
     return bal, toks
 
 
@@ -361,8 +369,10 @@ def check_phrase(phrase: str, chains: list[str] | None = None, passphrases=PASS_
     logic is testable without network access.
     """
     lookup = lookup or lookup_default
-    extra = [c for c in core.chain_set("all") if c.name not in MATRIX] if chains is None else []
-    chains = chains or list(MATRIX)
+    extra = [c for c in core.chain_set("all")
+             if (chains is None and c.name not in MATRIX)
+             or (chains is not None and c.name in chains and c.name not in MATRIX)]
+    chains = list(MATRIX) if chains is None else [n for n in chains if n in MATRIX]
     found: list[dict] = []
     for pp in passphrases:
         seed = core.to_seed(phrase, pp)
@@ -376,8 +386,8 @@ def check_phrase(phrase: str, chains: list[str] | None = None, passphrases=PASS_
                     bal, toks = lookup(name, addr)
                     if pause:
                         time.sleep(pause)
-                    if bal:
-                        found.append({"chain": name, "addr": addr, "bal": str(bal),
+                    if bal or toks:
+                        found.append({"chain": name, "addr": addr, "bal": str(bal or 0),
                                       "tokens": json.dumps(toks[:10]), "path": ch.path.raw,
                                       "passphrase": pp})
         for ch in extra:  # trx, xrp, sol, sol_legacy, sol_acc1 (standard path each)
@@ -385,8 +395,8 @@ def check_phrase(phrase: str, chains: list[str] | None = None, passphrases=PASS_
             bal, toks = lookup(ch.name, addr)
             if pause:
                 time.sleep(pause)
-            if bal:
-                found.append({"chain": ch.name, "addr": addr, "bal": str(bal),
+            if bal or toks:
+                found.append({"chain": ch.name, "addr": addr, "bal": str(bal or 0),
                               "tokens": json.dumps(toks[:10]), "path": ch.path.raw,
                               "passphrase": pp})
         if found:

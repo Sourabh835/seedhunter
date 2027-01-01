@@ -40,6 +40,16 @@ def xrp(info: dict | None) -> str:
     return "SPENDABLE"
 
 
+def trx(info: dict | None) -> str:
+    """TRON: permissions can be replaced (owner / active permission keys)."""
+    if not info:
+        return "UNKNOWN"
+    addr = info.get("address")
+    if info.get("owner_key") == addr and info.get("active_key") in (None, addr):
+        return "SPENDABLE"
+    return "DEGRADED(permissions changed - another key signs)"
+
+
 def utxo(_info: dict | None = None) -> str:
     """BTC/LTC/DOGE: the private key is the only control, no lock mechanism."""
     return "SPENDABLE"

@@ -19,3 +19,7 @@ assert e.xrp(None) == "UNKNOWN"
 # --- UTXO / EVM: key is the only control
 assert e.utxo() == "SPENDABLE" and e.evm() == "SPENDABLE"
 print("eligibility: all unit cases PASS")
+# --- TRON: default permissions = owner key is the address itself
+assert e.trx({"address": "T1", "owner_key": "T1", "active_key": "T1"}) == "SPENDABLE"
+assert e.trx({"address": "TUEZSd", "owner_key": "TUmdy", "active_key": "TUmdy"}).startswith("DEGRADED(permissions")
+print("eligibility trx cases PASS")
