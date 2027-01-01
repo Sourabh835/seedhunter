@@ -23,7 +23,7 @@ import time
 import urllib.error
 import urllib.request
 
-from . import core
+from . import core, eligibility
 from .store import Store
 
 BASE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -165,7 +165,10 @@ def _xrp_stats(addr: str) -> tuple[int, int | None, int | None] | None:
                                              headers={**UA, "Content-Type": "application/json"})
                 with urllib.request.urlopen(req, timeout=20) as r:
                     d = json.load(r)
-                return int(d["result"]["account_data"]["Balance"]), None, None
+                ac = d["result"]["account_data"]
+                return (int(ac["Balance"]), None, None,
+                        {"flags": int(ac.get("Flags", 0)),
+                         "regular_key": ac.get("RegularKey")})
             except Exception:
                 continue
         return None
@@ -175,13 +178,20 @@ def _xrp_stats(addr: str) -> tuple[int, int | None, int | None] | None:
 
 def _sol_stats(addr: str) -> tuple[int, int | None, int | None] | None:
     try:
-        body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "getBalance",
-                           "params": [addr]}).encode()
+        # getMultipleAccounts (not getBalance) so the owner + data size come
+        # back with the balance: that is what decides spendability.
+        body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "getMultipleAccounts",
+                           "params": [[addr], {"encoding": "base64",
+                                               "dataSlice": {"offset": 0, "length": 0}}]}).encode()
         req = urllib.request.Request("https://api.mainnet-beta.solana.com", data=body,
                                      headers={**UA, "Content-Type": "application/json"})
         with urllib.request.urlopen(req, timeout=20) as r:
             d = json.load(r)
-        return int(d["result"]["value"]), None, None
+        v = d["result"]["value"][0]
+        if not v:
+            return 0, None, None, {"owner": None, "space": 0}
+        return (int(v["lamports"]), None, None,
+                {"owner": v.get("owner"), "space": int(v.get("space") or 0)})
     except Exception:
         return None
 
@@ -212,7 +222,10 @@ def probe(name: str, addr: str) -> dict:
         s = None
     if s is None:
         return {"chain": name, "addr": addr, "balance": None, "received": None, "tx": None}
-    return {"chain": name, "addr": addr, "balance": s[0], "received": s[1], "tx": s[2]}
+    out = {"chain": name, "addr": addr, "balance": s[0], "received": s[1], "tx": s[2]}
+    if len(s) > 3 and s[3]:
+        out["info"] = s[3]
+    return out
 
 
 _UNIT = {"eth": ("ETH", 10 ** 18), "btc": ("BTC", 10 ** 8),
@@ -231,7 +244,13 @@ def fmt_probe(name: str, p: dict) -> str:
     recv = (p.get("received") or 0) / div
     tx = p.get("tx") or 0
     if bal > 0:
-        return f"balance: {bal:.8f} {sym}  <-- LIVE"
+        tag = ""
+        inf = p.get("info")
+        if inf and base == "sol":
+            tag = f"  [{eligibility.sol(inf)}]"
+        elif inf and base == "xrp":
+            tag = f"  [{eligibility.xrp(inf)}]"
+        return f"balance: {bal:.8f} {sym}  <-- LIVE{tag}"
     if recv > 0:
         return f"balance: 0 {sym} - used wallet, received {recv:.8f} ({tx} tx), now empty"
     if tx:
