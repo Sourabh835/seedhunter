@@ -40,6 +40,8 @@ def families_for_scope(scope: str) -> list[str]:
             return "btc"
         if name.startswith("ltc"):
             return "ltc"
+        if name.startswith("sol"):
+            return "sol"
         return name
 
     out: list[str] = []
