@@ -256,8 +256,13 @@ def cmd_run(a) -> int:
     try:
         from . import notify as _nt
         _ch = _nt.channels()
-        print("   alerts:", _ch if _ch else "NONE - hits only go to runtime/alerts.log "
-              "(fix: cli notify --token <bot_token> --chat <chat_id>)", flush=True)
+        if _ch:
+            print(f"   alerts: {_ch} (SPENDABLE -> instant message; locked -> digest every "
+                  f"{int(float(os.environ.get('ALERT_DIGEST_SECS', '900'))/60)} min, "
+                  f"ALERT_DEGRADED=1 for each)", flush=True)
+        else:
+            print("   alerts: NONE - hits only go to runtime/alerts.log "
+                  "(fix: cli notify --token <bot_token> --chat <chat_id>)", flush=True)
     except Exception:
         pass
     if a.chain:

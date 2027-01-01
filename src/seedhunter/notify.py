@@ -24,6 +24,44 @@ CFG = os.path.join(BASE, "data", "notify.json")
 _last: dict[str, float] = {}
 _last_hit = 0.0
 SEEN_FILE = os.environ.get("SEEDHUNTER_ALERTED") or os.path.join(RUNTIME, "alerted.txt")
+DIGEST_FILE = os.path.join(RUNTIME, "locked_digest.txt")
+DIGEST_LAST = os.path.join(RUNTIME, "digest_last.txt")
+DIGEST_SECS = float(os.environ.get("ALERT_DIGEST_SECS", "900"))
+DIGEST_MAX = int(os.environ.get("ALERT_DIGEST_MAX", "12"))
+
+
+def _digest_append(line: str) -> None:
+    try:
+        os.makedirs(RUNTIME, exist_ok=True)
+        with open(DIGEST_FILE, "a", encoding="utf-8") as fh:
+            fh.write(line + "\n")
+    except Exception:
+        pass
+
+
+def _digest_flush() -> None:
+    """Send one compact message for locked hits (no instant spam per address)."""
+    try:
+        lines = [l for l in open(DIGEST_FILE, encoding="utf-8").read().split("\n") if l.strip()]
+    except Exception:
+        return
+    if not lines:
+        return
+    try:
+        last = float(open(DIGEST_LAST, encoding="utf-8").read().strip())
+    except Exception:
+        last = 0.0
+    if len(lines) < DIGEST_MAX and time.time() - last < DIGEST_SECS:
+        return
+    txt = f"LOCKED hits (balance visible, seed cannot move it): {len(lines)}\n" + "\n".join(lines[:20])
+    if len(lines) > 20:
+        txt += f"\n... +{len(lines) - 20} more"
+    send(txt, key="digest")
+    try:
+        open(DIGEST_FILE, "w", encoding="utf-8").close()
+        open(DIGEST_LAST, "w", encoding="utf-8").write(str(time.time()))
+    except Exception:
+        pass
 
 
 def _seen(key: str) -> bool:
@@ -220,9 +258,11 @@ def hit(phrase: str, address: str, chain: str, source: str = "", score: float = 
         return {"deduped": True}
     locked = bool(status) and "SPENDABLE" not in status
     if locked and not os.environ.get("ALERT_DEGRADED"):
+        _digest_append(f"{chain} {address} | {balance} | {status} | {phrase}")
         _mark_seen(key)
-        _log(f"hit (locked, not pushed) {key} [{status}] | {phrase}")
-        return {"skipped": "locked", "status": status}
+        _log(f"hit (locked, digest) {key} [{status}] | {phrase}")
+        _digest_flush()
+        return {"digest": "locked", "status": status}
     spend = "YES" if status == "SPENDABLE" else ("NO - " + status if status else "UNKNOWN")
     txt = (f"phrase: {phrase}\n"
            + (f"passphrase: {passphrase}\n" if passphrase else "")
