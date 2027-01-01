@@ -222,7 +222,11 @@ def hit(phrase: str, address: str, chain: str, source: str = "", score: float = 
         txt += f"{balance}\n"
     txt += f"source={source} score={score:.2f}"
     res = send(txt, key="hit", min_interval=0)
-    if not res.get("rate_limited"):
+    chans = channels()
+    delivered = (not chans) or any(res.get(c) for c in chans)
+    if chans and not delivered:
+        _log(f"!! alert FAILED {key}: {res}")   # do not mark seen -> it retries next run
+    if not res.get("rate_limited") and delivered:
         _mark_seen(key)
     return res
 

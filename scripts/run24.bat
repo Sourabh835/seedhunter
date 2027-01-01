@@ -9,6 +9,7 @@ if not exist .venv\Scripts\python.exe (
 set "W=%~1"
 if "%W%"=="" set "W=2"
 set "PYB=.venv\Scripts\python.exe"
+if defined TG_TOKEN if defined TG_CHAT %PYB% -c "from seedhunter import notify; notify.save_cfg({'telegram_bot_token': r'%TG_TOKEN%', 'telegram_chat_id': r'%TG_CHAT%'})"
 
 :loop
 echo.

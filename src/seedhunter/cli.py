@@ -231,6 +231,13 @@ def cmd_run(a) -> int:
     if missing:
         print(f"note: no filter for {', '.join(missing)} — these chains are NOT searched",
               flush=True)
+    try:
+        from . import notify as _nt
+        _ch = _nt.channels()
+        print("   alerts:", _ch if _ch else "NONE - hits only go to runtime/alerts.log "
+              "(fix: cli notify --token <bot_token> --chat <chat_id>)", flush=True)
+    except Exception:
+        pass
     if a.chain:
         want = set(a.chain.split(","))
         filters = {k: v for k, v in filters.items() if k in want}
@@ -399,6 +406,9 @@ def cmd_notify(a) -> int:
         else:
             print("no message found. Open the bot in Telegram, press START, then rerun.")
             return 1
+    if getattr(a, "chat", None) and a.token:
+        notify.save_cfg({"telegram_bot_token": a.token, "telegram_chat_id": a.chat})
+        print(f"saved telegram token + chat_id {a.chat} -> data/notify.json")
     if getattr(a, "discord_scan", False):
         ch = notify.discord_channel(a.token)
         if ch:
@@ -605,6 +615,7 @@ def main(argv=None) -> int:
     n = sub.add_parser("notify", help="test / configure the Telegram & Discord channels")
     n.add_argument("--text")
     n.add_argument("--token", help="telegram bot token or discord bot token for discovery")
+    n.add_argument("--chat", help="telegram chat id (with --token: saves both to data/notify.json)")
     n.add_argument("--find-chat", action="store_true", help="read Telegram getUpdates and save chat_id")
     n.add_argument("--discord-scan", action="store_true", help="find the bot's first text channel")
     n.set_defaults(func=cmd_notify)
