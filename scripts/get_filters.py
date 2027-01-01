@@ -161,6 +161,31 @@ def main() -> int:
         print(f"   filter ok: {fam} ({os.path.getsize(path) / 1048576:.0f} MB, sha256 OK)")
         ready.append(fam)
 
+    # optional spendable-only filter (e.g. sol_spendable.npy) - smaller, and
+    # it removes nonce/program-owned hits before they are ever alerted
+    for fam in list(ready):
+        sname = f"{fam}_spendable.npy"
+        spath = os.path.join(a.dir, sname)
+        sside = spath + ".json"
+        base = a.base.rstrip("/")
+        if os.path.exists(spath) or not head_ok(f"{base}/{sname}"):
+            continue
+        print(f"   downloading spendable filter {fam} ({sname}) ...", flush=True)
+        try:
+            download(f"{base}/{sname}", spath, fam)
+            want_s = hashes.get(sname)
+            if want_s and sha256_file(spath) != want_s:
+                print(f"   sha256 mismatch for {sname} - removed")
+                os.remove(spath)
+                continue
+            if not os.path.exists(sside) and head_ok(f"{base}/{sname}.json"):
+                download(f"{base}/{sname}.json", sside, fam)
+        except Exception as exc:  # noqa: BLE001
+            print(f"   !! spendable filter {fam} failed: {exc}")
+            for p in (spath, spath + ".part"):
+                if os.path.exists(p):
+                    os.remove(p)
+
     # optional token-holder filter next to the native one (USDT/USDC addresses)
     for fam in list(ready):
         tname = f"{fam}_tokens.npy"

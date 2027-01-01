@@ -207,20 +207,29 @@ def send(text: str, key: str = "general", min_interval: float = 0.0) -> dict:
 
 
 def hit(phrase: str, address: str, chain: str, source: str = "", score: float = 0.0,
-        balance: str = "") -> dict:
+        balance: str = "", status: str = "") -> dict:
     """BLOOM HIT alert. One message per chain:address, ever.
 
-    The weak corpus is deterministic, so a re-run (new DB, new Colab/Kaggle
-    session) derives the same phrases again and would alert the same address
-    again. `runtime/alerted.txt` remembers what was already sent.
+    Locked wallets (nonce / program-owned / master-key-disabled) are quiet by
+    default: they are recorded in notified.txt/DB but not pushed to Telegram.
+    Set ALERT_DEGRADED=1 to alert them too. Locked hits are still marked seen,
+    so a re-run does not probe them again.
     """
     key = f"{chain}:{address}"
     if _seen(key):
         return {"deduped": True}
-    txt = f"BLOOM HIT\n{phrase}\n{chain}: {address}\n"
-    if balance:
-        txt += f"{balance}\n"
-    txt += f"source={source} score={score:.2f}"
+    locked = bool(status) and "SPENDABLE" not in status
+    if locked and not os.environ.get("ALERT_DEGRADED"):
+        _mark_seen(key)
+        _log(f"hit (locked, not pushed) {key} [{status}] | {phrase}")
+        return {"skipped": "locked", "status": status}
+    spend = "YES" if status == "SPENDABLE" else ("NO - " + status if status else "UNKNOWN")
+    txt = (f"phrase: {phrase}\n"
+           f"wallet: {chain}: {address}\n"
+           f"balance: {(balance or '-').strip()}\n"
+           f"spendable: {spend}")
+    if source:
+        txt += f"\nsource={source}"
     res = send(txt, key="hit", min_interval=0)
     chans = channels()
     delivered = (not chans) or any(res.get(c) for c in chans)

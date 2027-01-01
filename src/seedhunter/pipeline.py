@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import multiprocessing as mp
 import os
+import re
+import threading
 import sys
 import time
 
@@ -52,7 +54,7 @@ def _init(store_path: str, filter_paths: dict[str, str], scope: str, quiet: bool
         raise SystemExit(f"no chain with a loaded filter in scope={scope}; have {list(filter_paths)}")
     for name, path in paths.items():
         FILTERS[name] = Bloom.load(path)
-        tpath = path.replace("_funded.npy", "_tokens.npy")
+        tpath = re.sub(r"_(funded|spendable)\.npy$", "_tokens.npy", path)
         if tpath != path and name not in TOKENS and os.path.exists(tpath):
             try:
                 TOKENS[name] = Bloom.load(tpath)
@@ -63,6 +65,22 @@ def _init(store_path: str, filter_paths: dict[str, str], scope: str, quiet: bool
     _st = store_mod.Store(store_path)
     if quiet:
         sys.stderr = open(os.devnull, "w")
+
+
+def _alert_bg(phrase: str, addr: str, chain: str, source: str) -> None:
+    from . import notify as notify_mod
+    from . import verify as _verify
+    btxt, tag = "", ""
+    try:
+        btxt = _verify.fmt_probe(chain, _verify.probe(chain, addr))
+        if "[" in btxt:
+            tag = btxt.split("[", 1)[1].split("]", 1)[0]
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        notify_mod.hit(phrase, addr, chain, source, balance=btxt, status=tag)
+    except Exception:  # noqa: BLE001
+        pass
 
 
 def _work(deadline: float, max_n: int) -> tuple[int, int, int]:
@@ -96,13 +114,11 @@ def _work(deadline: float, max_n: int) -> tuple[int, int, int]:
                 if addr in FILTERS[ch.name] or (ch.name in TOKENS and addr in TOKENS[ch.name]):
                     st.add_hit(idxs, phrase, ch.name, addr, source)
                     hits += 1
-                    try:
-                        from . import verify as _verify
-                        btxt = _verify.fmt_probe(ch.name, _verify.probe(ch.name, addr))
-                    except Exception:
-                        btxt = ""
                     if not _quiet:
-                        notify_mod.hit(phrase, addr, ch.name, source, balance=btxt)
+                        # probe + telegram must never block the search loop
+                        threading.Thread(target=_alert_bg,
+                                         args=(phrase, addr, ch.name, source),
+                                         daemon=True).start()
             done_ids.append(cid)
         st.mark(done_ids, 1)
         if hit_ids:

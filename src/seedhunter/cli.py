@@ -41,7 +41,20 @@ def discover_filters() -> dict[str, str]:
         count = int(meta.get("count") or 0)
         if chain not in best or count > best[chain][0]:
             best[chain] = (count, p)
-    return {k: v[1] for k, v in best.items()}
+    out = {k: v[1] for k, v in best.items()}
+    # a *_spendable filter (only addresses the seed key can move) wins over the
+    # bigger *_funded one: it drops nonce / program-owned accounts up front
+    for p in sorted(glob.glob(os.path.join(FILTER_DIR, "*_spendable.npy"))):
+        mp = p + ".json"
+        if not os.path.exists(mp):
+            continue
+        try:
+            ch = json.load(open(mp, encoding="utf-8")).get("chain")
+        except Exception:
+            ch = None
+        if ch:
+            out[ch] = p
+    return out
 
 
 def corpus(pattern: str = "*.txt", max_mb: int = 20) -> list[str]:
