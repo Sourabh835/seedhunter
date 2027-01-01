@@ -59,12 +59,16 @@ python -u -m seedhunter.cli init >/dev/null
 if [ "$GEN" = "1" ]; then
   python -u -m seedhunter.cli gen --weak 2>&1 | tail -2
   python -u -m seedhunter.cli gen --all-text --limit 60000 2>&1 | tail -3
+  if [ -f data/corpus/lyrics_en.txt ]; then
+    python -u -m seedhunter.cli gen --all-text --text data/corpus/lyrics_en.txt --limit 80000 2>&1 | tail -2
+  fi
+  python -u -m seedhunter.cli gen --remix 60000 2>&1 | tail -2
   if [ -f data/corpus/rockyou.txt ]; then
     python -u -m seedhunter.cli gen --breach data/corpus/rockyou.txt --limit 400000 2>&1 | tail -2
   fi
 fi
 python -u -m seedhunter.cli run --workers "$WORKERS" --seconds "$SECONDS_RUN" \
-  --scope "$SCOPE" --topup "$TOPUP"
+  --scope "$SCOPE" --topup "$TOPUP" --shuffle
 
 # 6. check the bloom hits against real explorers (one API call each, no login) ---
 python -u -m seedhunter.cli verify --limit 500 2>&1 || true

@@ -17,3 +17,7 @@ data/tmp/
 data/notify.json
 runtime/
 .venv/
+data/corpus/lyrics_hi.txt
+data/corpus/lyrics_en.txt
+data/corpus/lyrics_hindi.csv
+data/corpus/songdata.csv

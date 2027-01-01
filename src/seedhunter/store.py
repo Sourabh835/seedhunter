@@ -101,12 +101,39 @@ class Store:
             raise
         return self.db.total_changes - before
 
+    def _pick_random(self, n: int) -> list[tuple[int, bytes, str]]:
+        """Random-order pick: start at a random id each batch (SEEDHUNTER_SHUFFLE=1)."""
+        import random as _r
+        row = self.db.execute("SELECT MIN(id), MAX(id) FROM cand WHERE status=0").fetchone()
+        if not row or row[1] is None:
+            return []
+        lo, hi = row
+        for _ in range(4):
+            start = _r.randint(lo, hi)
+            rows = self.db.execute(
+                "SELECT id,h,source FROM cand WHERE status=0 AND id>=? ORDER BY id LIMIT ?",
+                (start, n)).fetchall()
+            if not rows:
+                rows = self.db.execute(
+                    "SELECT id,h,source FROM cand WHERE status=0 ORDER BY id LIMIT ?",
+                    (n,)).fetchall()
+            if not rows:
+                return []
+            self.db.execute("BEGIN IMMEDIATE")
+            self.db.execute("UPDATE cand SET status=2 WHERE id>=? AND id<=? AND status=0",
+                            (rows[0][0], rows[-1][0]))
+            self.db.execute("COMMIT")
+            return rows
+        return []
+
     def pick(self, n: int) -> list[tuple[int, bytes, str]]:
         """Walk one source at a time past a cursor; switch source only when drained.
 
         Two statements per batch (advance cursor + flag batch), no per-row writes.
         The expensive source scan runs only on a switch, not on every pick.
         """
+        if os.environ.get("SEEDHUNTER_SHUFFLE") == "1":
+            return self._pick_random(n)
         for _ in range(8):
             sel = ("SELECT id,h,source FROM cand WHERE source=? AND id>? AND status=0 "
                    "ORDER BY id LIMIT ?")

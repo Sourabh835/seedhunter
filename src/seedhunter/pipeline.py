@@ -67,7 +67,7 @@ def _init(store_path: str, filter_paths: dict[str, str], scope: str, quiet: bool
         sys.stderr = open(os.devnull, "w")
 
 
-def _alert_bg(phrase: str, addr: str, chain: str, source: str) -> None:
+def _alert_bg(phrase: str, addr: str, chain: str, source: str, pp: str = "") -> None:
     from . import notify as notify_mod
     from . import verify as _verify
     btxt, tag = "", ""
@@ -78,7 +78,7 @@ def _alert_bg(phrase: str, addr: str, chain: str, source: str) -> None:
     except Exception:  # noqa: BLE001
         pass
     try:
-        notify_mod.hit(phrase, addr, chain, source, balance=btxt, status=tag)
+        notify_mod.hit(phrase, addr, chain, source, balance=btxt, status=tag, passphrase=pp)
     except Exception:  # noqa: BLE001
         pass
 
@@ -90,6 +90,7 @@ def _work(deadline: float, max_n: int) -> tuple[int, int, int]:
     st = _st
     phrases = derived = hits = 0
     last_ping = 0.0
+    extra_pps = [x for x in os.environ.get("SEEDHUNTER_PASSPHRASES", "").split(",") if x]
     while phrases < max_n:
         if deadline and time.time() > deadline:
             break
@@ -106,19 +107,20 @@ def _work(deadline: float, max_n: int) -> tuple[int, int, int]:
                 done_ids.append(cid)
                 continue
             phrase = " ".join(core.wordlist()[i] for i in idxs)
-            seed = core.to_seed(phrase)
             phrases += 1
-            for ch in CHAINS:
-                addr = ch.address(ch.priv(seed))
-                derived += 1
-                if addr in FILTERS[ch.name] or (ch.name in TOKENS and addr in TOKENS[ch.name]):
-                    st.add_hit(idxs, phrase, ch.name, addr, source)
-                    hits += 1
-                    if not _quiet:
-                        # probe + telegram must never block the search loop
-                        threading.Thread(target=_alert_bg,
-                                         args=(phrase, addr, ch.name, source),
-                                         daemon=True).start()
+            for pp in [""] + extra_pps:
+                seed = core.to_seed(phrase, pp)
+                for ch in CHAINS:
+                    addr = ch.address(ch.priv(seed))
+                    derived += 1
+                    if addr in FILTERS[ch.name] or (ch.name in TOKENS and addr in TOKENS[ch.name]):
+                        st.add_hit(idxs, phrase, ch.name, addr, source, passphrase=pp)
+                        hits += 1
+                        if not _quiet:
+                            # probe + telegram must never block the search loop
+                            threading.Thread(target=_alert_bg,
+                                             args=(phrase, addr, ch.name, source, pp),
+                                             daemon=True).start()
             done_ids.append(cid)
         st.mark(done_ids, 1)
         if hit_ids:

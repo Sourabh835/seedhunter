@@ -207,7 +207,7 @@ def send(text: str, key: str = "general", min_interval: float = 0.0) -> dict:
 
 
 def hit(phrase: str, address: str, chain: str, source: str = "", score: float = 0.0,
-        balance: str = "", status: str = "") -> dict:
+        balance: str = "", status: str = "", passphrase: str = "") -> dict:
     """BLOOM HIT alert. One message per chain:address, ever.
 
     Locked wallets (nonce / program-owned / master-key-disabled) are quiet by
@@ -225,7 +225,8 @@ def hit(phrase: str, address: str, chain: str, source: str = "", score: float = 
         return {"skipped": "locked", "status": status}
     spend = "YES" if status == "SPENDABLE" else ("NO - " + status if status else "UNKNOWN")
     txt = (f"phrase: {phrase}\n"
-           f"wallet: {chain}: {address}\n"
+           + (f"passphrase: {passphrase}\n" if passphrase else "")
+           + f"wallet: {chain}: {address}\n"
            f"balance: {(balance or '-').strip()}\n"
            f"spendable: {spend}")
     if source:

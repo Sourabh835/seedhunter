@@ -125,6 +125,13 @@ def cmd_gen(a) -> int:
     if a.mine:
         from . import mining
         add_batch(mining.mine_all(max_pastes=a.mine_pastes), "public mining")
+    if a.remix:
+        pools = a.remix_pool or ["data/corpus/weak_phrases.txt.gz",
+                                 "runtime/gh_phrases.txt",
+                                 "runtime/pastebin_phrases.txt",
+                                 "runtime/remix_pool.txt"]
+        pools = [p for p in pools if os.path.exists(p)]
+        add_batch(G.remix(pools, n=a.remix), "remix")
 
     c = st.counts()
     print(f"added {total:,} candidates  (queue pending={c['pending']:,}, total={c['total']:,})")
@@ -222,6 +229,8 @@ def cmd_prune(a) -> int:
 
 
 def cmd_run(a) -> int:
+    if getattr(a, "shuffle", False):
+        os.environ["SEEDHUNTER_SHUFFLE"] = "1"
     filters = discover_filters()
     if not filters:
         print("no filters in data/filters — run scripts/build_btc_filter.sh first")
@@ -541,6 +550,10 @@ def main(argv=None) -> int:
     g.add_argument("--mine", action="store_true")
     g.add_argument("--mine-pastes", type=int, default=60)
     g.add_argument("--mut-depth", type=int, default=2)
+    g.add_argument("--remix", type=int, default=0, metavar="N",
+                   help="N new phrases built from existing seeds (crossover / shuffle / random words)")
+    g.add_argument("--remix-pool", action="append", default=[],
+                   help="phrase file to remix (default: weak corpus + harvested phrases)")
     g.add_argument("--limit", type=int, default=0, help="max candidates per source")
     g.set_defaults(func=cmd_gen)
 
@@ -556,6 +569,8 @@ def main(argv=None) -> int:
     r.add_argument("--topup", type=int, default=0,
                    help="generate more candidates if pending drops below N")
     r.add_argument("--auto-verify", type=int, default=0, metavar="N")
+    r.add_argument("--shuffle", action="store_true",
+                   help="try candidates in random order instead of by source/score")
     r.set_defaults(func=cmd_run)
 
     e = sub.add_parser("export", help="print the next N candidates as phrases")

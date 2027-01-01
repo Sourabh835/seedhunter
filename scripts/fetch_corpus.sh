@@ -42,7 +42,13 @@ echo "[5] scripture: Bhagavad Gita (verse data)"
 get "https://raw.githubusercontent.com/gita/gita/main/data/verse.json" \
     data/corpus/raw_gita.json 100000
 
-echo "[6] normalize"
+echo "[6] song lyrics (Hindi Bollywood / English 57k songs)"
+get "https://raw.githubusercontent.com/hbdeshmukh/bollywood-lyrics/main/lyrics.csv" \
+    data/corpus/lyrics_hindi.csv 1000000
+get "https://raw.githubusercontent.com/starry91/Lyric-Generator/master/data/songdata.csv" \
+    data/corpus/songdata.csv 30000000
+
+echo "[7] normalize"
 export PYTHONPATH=src
 python - <<'PY'
 import json, os, re
@@ -91,9 +97,25 @@ if os.path.exists(p):
         write("scripture_gita.txt", out)
     except Exception as e:
         print("  gita:", e)
+
+import csv
+for src, dst, col in (("lyrics_hindi.csv", "lyrics_hi.txt", "Lyrics"),
+                      ("songdata.csv", "lyrics_en.txt", "text")):
+    p = os.path.join(C, src)
+    if os.path.exists(p):
+        try:
+            out = []
+            with open(p, encoding="utf-8", errors="ignore", newline="") as fh:
+                for row in csv.DictReader(fh):
+                    t = (row.get(col) or "").replace("\n", " ").replace("\r", " ").strip()
+                    if len(t) > 20:
+                        out.append(t)
+            write(dst, out)
+        except Exception as e:
+            print("  lyrics", src, e)
 PY
 
-echo "[7] corpus inventory"
+echo "[8] corpus inventory"
 ls -la data/corpus/*.txt 2>/dev/null | awk '{printf "  %-30s %8.1f MB\n", $9, $5/1048576}'
 du -sh data/corpus | sed 's/^/  total: /'
 echo "  sources failed: $FAIL (safe to ignore)"

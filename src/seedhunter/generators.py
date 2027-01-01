@@ -178,6 +178,42 @@ def from_text(paths: Iterable[str], source: str, stride: int = 6,
         yield tuple(list(w) + [core.repair_last_word(w)]), source, score + 0.01
 
 
+def remix(paths: Iterable[str], n: int = 100_000, seed: int | None = None
+          ) -> Iterator[tuple[tuple[int, ...], str, float]]:
+    """New phrases from old phrases: crossover two seeds, shuffle words, swap in
+    random wordlist words, or full-random 11 + valid checksum word."""
+    import gzip
+    rng = random.Random(seed)
+    pool: list[tuple[int, ...]] = []
+    for path in paths:
+        try:
+            opener = gzip.open if str(path).endswith(".gz") else open
+            with opener(path, "rt", encoding="utf-8", errors="ignore") as fh:
+                for line in fh:
+                    toks = _map_words(line.strip())
+                    if len(toks) >= 12:
+                        pool.append(tuple(toks[:12]))
+        except Exception:  # noqa: BLE001
+            continue
+    if not pool:
+        return
+    for _ in range(n):
+        r = rng.random()
+        if r < 0.50:            # crossover: half of seed A + half of seed B
+            a, b = rng.choice(pool), rng.choice(pool)
+            k = rng.randint(2, 9)
+            prefix = list(a[:k]) + list(b[k:11])
+        elif r < 0.85:          # shuffled words of a real seed + 1-3 random swaps
+            prefix = list(rng.choice(pool)[:11])
+            rng.shuffle(prefix)
+            for _ in range(rng.randint(1, 3)):
+                prefix[rng.randrange(11)] = rng.randrange(2048)
+        else:                   # fully random 11 words (+ checksum word)
+            prefix = [rng.randrange(2048) for _ in range(11)]
+        last = rng.choice(list(core.valid_last_words(prefix)))
+        yield tuple(prefix + [last]), "remix", 0.55
+
+
 def from_words_file(path: str) -> Iterator[tuple[tuple[int, ...], str, float]]:
     """G7: raw human text (OCR, notes, chat logs) -> repaired phrases."""
     return from_text([path], "repair", full_repair=True)
