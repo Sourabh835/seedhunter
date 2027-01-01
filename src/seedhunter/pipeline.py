@@ -16,6 +16,7 @@ from .bloom import Bloom
 
 BATCH = 1024
 FILTERS: dict[str, Bloom] = {}
+TOKENS: dict[str, Bloom] = {}  # optional <family>_tokens.npy (USDT/USDC holders)
 CHAINS: list[core.Chain] = []
 _quiet = False
 _last_empty = 0.0
@@ -51,6 +52,9 @@ def _init(store_path: str, filter_paths: dict[str, str], scope: str, quiet: bool
         raise SystemExit(f"no chain with a loaded filter in scope={scope}; have {list(filter_paths)}")
     for name, path in paths.items():
         FILTERS[name] = Bloom.load(path)
+        tpath = path.replace("_funded.npy", "_tokens.npy")
+        if tpath != path and name not in TOKENS and os.path.exists(tpath):
+            TOKENS[name] = Bloom.load(tpath)
     CHAINS = chains
     global _st
     _st = store_mod.Store(store_path)
@@ -86,7 +90,7 @@ def _work(deadline: float, max_n: int) -> tuple[int, int, int]:
             for ch in CHAINS:
                 addr = ch.address(ch.priv(seed))
                 derived += 1
-                if addr in FILTERS[ch.name]:
+                if addr in FILTERS[ch.name] or (ch.name in TOKENS and addr in TOKENS[ch.name]):
                     st.add_hit(idxs, phrase, ch.name, addr, source)
                     hits += 1
                     try:

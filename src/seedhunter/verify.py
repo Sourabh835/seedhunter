@@ -270,9 +270,86 @@ def _eth_tokens(addr: str) -> list:
         return []
 
 
+def _eth_token_balances(addr: str) -> list:
+    """USDT/USDC balances for an ETH address (eth_call balanceOf, no API key)."""
+    out = []
+    for sym, (tok, dec) in (("USDT", ("0xdac17f958d2ee523a2206206994597c13d831ec7", 6)),
+                            ("USDC", ("0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48", 6))):
+        data = "0x70a08231" + addr.lower().replace("0x", "").rjust(64, "0")
+        body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "eth_call",
+                           "params": [{"to": tok, "data": data}, "latest"]}).encode()
+        for url in ETH_RPCS:
+            try:
+                req = urllib.request.Request(url, data=body,
+                                             headers={**UA, "Content-Type": "application/json"})
+                with urllib.request.urlopen(req, timeout=15) as r:
+                    res = (json.load(r).get("result") or "0x")
+                if res and res != "0x":
+                    val = int(res, 16)
+                    if val:
+                        out.append((sym, val / 10 ** dec))
+                break
+            except Exception:
+                continue
+    return out
+
+
+def _trx_tokens(addr: str) -> list:
+    """TRC-20 balances (TronGrid /v1/accounts -> trc20 list)."""
+    try:
+        d = _get(f"https://api.trongrid.io/v1/accounts/{addr}", timeout=20, retries=1)
+        rows = (d.get("data") or [{}])[0].get("trc20") or []
+        out = []
+        for row in rows:
+            for contract, bal in row.items():
+                if int(bal or 0) > 0:
+                    sym = "USDT" if contract == "TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t" else contract[:8]
+                    div = 10 ** 6 if contract == "TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t" else 10 ** 6
+                    out.append((sym, int(bal) / div))
+        return out
+    except Exception:
+        return []
+
+
+def _sol_tokens(owner: str) -> list:
+    """SPL token balances for a SOL owner address (jsonParsed, no API key)."""
+    try:
+        body = json.dumps({"jsonrpc": "2.0", "id": 1,
+                           "method": "getTokenAccountsByOwner",
+                           "params": [owner,
+                                      {"programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"},
+                                      {"encoding": "jsonParsed"}]}).encode()
+        req = urllib.request.Request("https://api.mainnet-beta.solana.com", data=body,
+                                     headers={**UA, "Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=20) as r:
+            d = json.load(r)
+        names = {"Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB": "USDT",
+                 "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v": "USDC",
+                 "So11111111111111111111111111111111111111112": "wSOL"}
+        out = []
+        for v in d.get("result", {}).get("value", []):
+            info = v["account"]["data"]["parsed"]["info"]
+            amt = float(info["tokenAmount"]["uiAmount"] or 0)
+            if amt:
+                mint = info["mint"]
+                out.append((names.get(mint, mint[:8]), amt))
+        return out
+    except Exception:
+        return []
+
+
 def lookup_default(name: str, addr: str) -> tuple[int | None, list]:
     p = probe(name, addr)
-    return p["balance"], (_eth_tokens(addr) if name == "eth" and p["balance"] is not None else [])
+    bal = p["balance"]
+    toks = []
+    if bal:
+        if name == "eth":
+            toks = _eth_tokens(addr) + _eth_token_balances(addr)
+        elif name.startswith("sol"):
+            toks = _sol_tokens(addr)
+        elif name == "trx":
+            toks = _trx_tokens(addr)
+    return bal, toks
 
 
 def check_phrase(phrase: str, chains: list[str] | None = None, passphrases=PASS_PHRASES,
@@ -284,6 +361,7 @@ def check_phrase(phrase: str, chains: list[str] | None = None, passphrases=PASS_
     logic is testable without network access.
     """
     lookup = lookup or lookup_default
+    extra = [c for c in core.chain_set("all") if c.name not in MATRIX] if chains is None else []
     chains = chains or list(MATRIX)
     found: list[dict] = []
     for pp in passphrases:
@@ -302,6 +380,15 @@ def check_phrase(phrase: str, chains: list[str] | None = None, passphrases=PASS_
                         found.append({"chain": name, "addr": addr, "bal": str(bal),
                                       "tokens": json.dumps(toks[:10]), "path": ch.path.raw,
                                       "passphrase": pp})
+        for ch in extra:  # trx, xrp, sol, sol_legacy, sol_acc1 (standard path each)
+            addr = ch.address(ch.priv(seed))
+            bal, toks = lookup(ch.name, addr)
+            if pause:
+                time.sleep(pause)
+            if bal:
+                found.append({"chain": ch.name, "addr": addr, "bal": str(bal),
+                              "tokens": json.dumps(toks[:10]), "path": ch.path.raw,
+                              "passphrase": pp})
         if found:
             break  # a passphrase hit is enough; other passphrases only if empty
     return found
