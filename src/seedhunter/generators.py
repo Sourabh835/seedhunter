@@ -10,6 +10,7 @@ Sources are rated by how a HUMAN actually produces a mnemonic, in order:
   quotes > scripture > breach passwords > lyrics > LLM > markov > patterns
 """
 from __future__ import annotations
+from . import net
 
 import bisect
 import itertools
@@ -417,7 +418,7 @@ def llm_phrases(n: int = 200, model: str = "deepseek-chat") -> Iterator[tuple[tu
     req = urllib.request.Request(base, body, {"Content-Type": "application/json",
                                               "Authorization": f"Bearer {key}"})
     try:
-        with urllib.request.urlopen(req, timeout=180) as r:
+        with net.urlopen(req, timeout=180) as r:
             text = json.load(r)["choices"][0]["message"]["content"]
     except Exception as exc:  # pragma: no cover - network
         print(f"llm: {exc}", file=sys.stderr)

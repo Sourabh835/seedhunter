@@ -9,6 +9,7 @@ loses a hit.
 """
 
 from __future__ import annotations
+from . import net
 
 import json
 import os
@@ -143,7 +144,7 @@ def _post(url: str, payload: dict) -> tuple[bool, str]:
     try:
         data = json.dumps(payload).encode()
         req = urllib.request.Request(url, data=data, headers={"Content-Type": "application/json"})
-        with urllib.request.urlopen(req, timeout=20) as r:
+        with net.urlopen(req, timeout=20) as r:
             return 200 <= r.status < 300, r.read(200).decode("utf-8", "replace")
     except Exception as e:  # noqa: BLE001
         return False, str(e)
@@ -184,7 +185,7 @@ def telegram_updates(token: str | None = None) -> list:
     if not tok:
         return []
     try:
-        with urllib.request.urlopen(
+        with net.urlopen(
                 f"https://api.telegram.org/bot{tok}/getUpdates?timeout=1", timeout=25) as r:
             return json.load(r).get("result", [])
     except Exception:
@@ -210,13 +211,13 @@ def discord_channel(token: str | None = None) -> str | None:
     try:
         req = urllib.request.Request("https://discord.com/api/v10/users/@me/guilds",
                                      headers={"Authorization": f"Bot {tok}"})
-        with urllib.request.urlopen(req, timeout=20) as r:
+        with net.urlopen(req, timeout=20) as r:
             guilds = json.load(r)
         for g in guilds[:3]:
             req = urllib.request.Request(
                 f"https://discord.com/api/v10/guilds/{g['id']}/channels",
                 headers={"Authorization": f"Bot {tok}"})
-            with urllib.request.urlopen(req, timeout=20) as r:
+            with net.urlopen(req, timeout=20) as r:
                 for ch in json.load(r):
                     if ch.get("type") == 0:
                         return ch["id"]

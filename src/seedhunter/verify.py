@@ -16,6 +16,7 @@ filter, which also tells "used wallet, now empty" (received > 0) apart from a
 plain bloom false positive (received == 0). `--deep` runs the full sweep.
 """
 from __future__ import annotations
+from . import net
 
 import json
 import os
@@ -52,7 +53,7 @@ def _get(url: str, timeout: int = 25, retries: int = 3):
     for attempt in range(retries):
         try:
             req = urllib.request.Request(url, headers=UA)
-            with urllib.request.urlopen(req, timeout=timeout) as r:
+            with net.urlopen(req, timeout=timeout) as r:
                 return json.load(r)
         except Exception as exc:
             last = exc
@@ -108,7 +109,7 @@ def _rpc_balance(url: str, addr: str) -> int:
     body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "eth_getBalance",
                        "params": [addr, "latest"]}).encode()
     req = urllib.request.Request(url, data=body, headers={**UA, "Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=20) as r:
+    with net.urlopen(req, timeout=20) as r:
         d = json.load(r)
     if "result" not in d:
         raise ValueError(d.get("error"))
@@ -135,7 +136,7 @@ def _eth_stats(addr: str) -> tuple[int, int | None, int | None] | None:
                                "params": [addr, "latest"]}).encode()
             req = urllib.request.Request(url, data=body,
                                          headers={**UA, "Content-Type": "application/json"})
-            with urllib.request.urlopen(req, timeout=20) as r:
+            with net.urlopen(req, timeout=20) as r:
                 tx = int(json.load(r)["result"], 16)
             break
         except Exception:
@@ -148,7 +149,7 @@ def _trx_stats(addr: str) -> tuple[int, int | None, int | None] | None:
         body = json.dumps({"address": addr, "visible": True}).encode()
         req = urllib.request.Request("https://api.trongrid.io/wallet/getaccount", data=body,
                                      headers={**UA, "Content-Type": "application/json"})
-        with urllib.request.urlopen(req, timeout=20) as r:
+        with net.urlopen(req, timeout=20) as r:
             d = json.load(r)
         op = (d.get("owner_permission") or {}).get("keys") or []
         ap = d.get("active_permission") or []
@@ -175,7 +176,7 @@ def _xrp_stats(addr: str) -> tuple[int, int | None, int | None] | None:
             try:
                 req = urllib.request.Request(url, data=body,
                                              headers={**UA, "Content-Type": "application/json"})
-                with urllib.request.urlopen(req, timeout=20) as r:
+                with net.urlopen(req, timeout=20) as r:
                     d = json.load(r)
                 ac = d["result"]["account_data"]
                 return (int(ac["Balance"]), None, None,
@@ -197,7 +198,7 @@ def _sol_stats(addr: str) -> tuple[int, int | None, int | None] | None:
                                                "dataSlice": {"offset": 0, "length": 0}}]}).encode()
         req = urllib.request.Request("https://api.mainnet-beta.solana.com", data=body,
                                      headers={**UA, "Content-Type": "application/json"})
-        with urllib.request.urlopen(req, timeout=20) as r:
+        with net.urlopen(req, timeout=20) as r:
             d = json.load(r)
         v = d["result"]["value"][0]
         if not v:
@@ -296,7 +297,7 @@ def _eth_token_balances(addr: str) -> list:
             try:
                 req = urllib.request.Request(url, data=body,
                                              headers={**UA, "Content-Type": "application/json"})
-                with urllib.request.urlopen(req, timeout=15) as r:
+                with net.urlopen(req, timeout=15) as r:
                     res = (json.load(r).get("result") or "0x")
                 if res and res != "0x":
                     val = int(res, 16)
@@ -335,7 +336,7 @@ def _sol_tokens(owner: str) -> list:
                                       {"encoding": "jsonParsed"}]}).encode()
         req = urllib.request.Request("https://api.mainnet-beta.solana.com", data=body,
                                      headers={**UA, "Content-Type": "application/json"})
-        with urllib.request.urlopen(req, timeout=20) as r:
+        with net.urlopen(req, timeout=20) as r:
             d = json.load(r)
         names = {"Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB": "USDT",
                  "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v": "USDC",

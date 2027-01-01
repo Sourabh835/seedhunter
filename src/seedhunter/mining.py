@@ -5,6 +5,7 @@ for help, paste sites, gists. Watched continuously this is the only source that
 produces *live* candidates rather than old ones.
 """
 from __future__ import annotations
+from . import net
 
 import json
 import re
@@ -30,7 +31,7 @@ PASTE_SITES = [
 
 def _get(url: str, timeout: int = 20, raw: bool = False):
     req = urllib.request.Request(url, headers=UA)
-    with urllib.request.urlopen(req, timeout=timeout) as r:
+    with net.urlopen(req, timeout=timeout) as r:
         data = r.read(400_000)
     return data if raw else data.decode("utf-8", "ignore")
 
