@@ -161,6 +161,26 @@ def main() -> int:
         print(f"   filter ok: {fam} ({os.path.getsize(path) / 1048576:.0f} MB, sha256 OK)")
         ready.append(fam)
 
+    # optional token-holder filter next to the native one (USDT/USDC addresses)
+    for fam in list(ready):
+        tname = f"{fam}_tokens.npy"
+        tpath = os.path.join(a.dir, tname)
+        base = a.base.rstrip("/")
+        if os.path.exists(tpath) or not head_ok(f"{base}/{tname}"):
+            continue
+        print(f"   downloading token filter {fam} ({tname}) ...", flush=True)
+        try:
+            download(f"{base}/{tname}", tpath, fam)
+            want_t = hashes.get(tname)
+            if want_t and sha256_file(tpath) != want_t:
+                print(f"   sha256 mismatch for {tname} - removed")
+                os.remove(tpath)
+        except Exception as exc:  # noqa: BLE001
+            print(f"   !! token filter {fam} failed: {exc}")
+            for p in (tpath, tpath + ".part"):
+                if os.path.exists(p):
+                    os.remove(p)
+
     print(f"filters ready: {', '.join(ready) if ready else '-'}"
           + (f" | skipped (no filter): {', '.join(skipped)}" if skipped else ""))
     return 0 if ready else 1
