@@ -107,11 +107,12 @@ class App(tk.Tk):
         style.configure("Treeview.Heading", background="#21262d", foreground=FG,
                         font=("Segoe UI Semibold", 9), relief="flat")
         style.map("Treeview", background=[("selected", "#1f6feb")])
-        cols = ("status", "chain", "address", "detail", "phrase")
+        cols = ("status", "chain", "address", "detail", "tokens", "phrase")
         self.tree = ttk.Treeview(table, columns=cols, show="headings", selectmode="browse")
         for c, w, t in (("status", 70, "Status"), ("chain", 66, "Chain"),
-                        ("address", 320, "Address"), ("detail", 300, "Balance / history"),
-                        ("phrase", 380, "Phrase")):
+                        ("address", 300, "Address"), ("detail", 260, "Balance / history"),
+                        ("tokens", 210, "Tokens (USDT/USDC/TRC-20/SPL)"),
+                        ("phrase", 360, "Phrase")):
             self.tree.heading(c, text=t)
             self.tree.column(c, width=w, anchor="w", stretch=(c in ("detail", "phrase")))
         vs = ttk.Scrollbar(table, orient="vertical", command=self.tree.yview)
@@ -207,9 +208,7 @@ class App(tk.Tk):
             self.q.put(("total", len(items)))
             rows = []
             for i, it in enumerate(items, 1):
-                p = verify.probe(it["chain"], it["addr"])
-                row = {**it, "p": p, "verdict": checker.verdict(p),
-                       "detail": verify.fmt_probe(it["chain"], p)}
+                row = checker.check_one(it)
                 rows.append(row)
                 self.q.put(("row", row, i))
                 time.sleep(0.12)
@@ -217,10 +216,10 @@ class App(tk.Tk):
             for r in rows:
                 if r["verdict"] == "unknown":
                     time.sleep(2.0)
-                    p = verify.probe(r["chain"], r["addr"])
-                    if p["balance"] is not None:
-                        r["p"], r["verdict"] = p, checker.verdict(p)
-                        r["detail"] = verify.fmt_probe(r["chain"], p)
+                    new = checker.check_one(r)
+                    if new["verdict"] != "unknown":
+                        r.update(p=new["p"], tokens=new["tokens"],
+                                 verdict=new["verdict"], detail=new["detail"])
                         self.q.put(("refresh", r))
             rows.sort(key=lambda r: (checker._ORDER[r["verdict"]], r["chain"]))
             checker.save_report(rows)
@@ -274,7 +273,8 @@ class App(tk.Tk):
             self.tree.delete(iid)
         self.tree.insert("", "end", iid=iid, tags=(row["verdict"],),
                          values=(row["verdict"], row["chain"], row["addr"],
-                                 row["detail"], row["phrase"]))
+                                 row["detail"], checker.fmt_tokens(row.get("tokens") or []),
+                                 row["phrase"]))
 
     def _refresh(self, row: dict) -> None:
         self._insert(row)
@@ -285,9 +285,7 @@ def selftest(text: str) -> int:
     items = checker.extract(text)
     rows = []
     for it in items:
-        p = verify.probe(it["chain"], it["addr"])
-        rows.append({**it, "p": p, "verdict": checker.verdict(p),
-                     "detail": verify.fmt_probe(it["chain"], p)})
+        rows.append(checker.check_one(it))
     rows.sort(key=lambda r: (checker._ORDER[r["verdict"]], r["chain"]))
     print(checker.render(rows))
     return 0

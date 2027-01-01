@@ -15,7 +15,7 @@ import os
 import re
 import time
 
-from . import verify
+from . import eligibility, verify
 
 BASE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 RUNTIME = os.environ.get("SEEDHUNTER_RUNTIME") or os.path.join(BASE, "runtime")
@@ -89,10 +89,32 @@ def extract(text: str) -> list[dict]:
     return out
 
 
-def verdict(p: dict) -> str:
-    if p["balance"] is None:
+def tokens_of(chain: str, addr: str) -> list:
+    """Token holdings for chains that have them (ETH USDT/USDC, TRON TRC-20, SOL SPL)."""
+    try:
+        if chain == "eth":
+            return verify._eth_token_balances(addr)
+        if chain == "trx":
+            return verify._trx_tokens(addr)
+        if chain.startswith("sol"):
+            return verify._sol_tokens(addr)
+    except Exception:  # noqa: BLE001
+        pass
+    return []
+
+
+def fmt_tokens(toks: list) -> str:
+    out = []
+    for sym, amt in toks[:8]:
+        a = f"{amt:,.6f}".rstrip("0").rstrip(".")
+        out.append(f"{sym} {a}" if a else sym)
+    return ", ".join(out)
+
+
+def verdict(p: dict, toks: list | None = None) -> str:
+    if p["balance"] is None and not toks:
         return "unknown"
-    if p["balance"] > 0:
+    if (p["balance"] or 0) > 0 or toks:
         return "LIVE"
     if p["received"] or p["tx"]:
         return "used"
@@ -102,12 +124,27 @@ def verdict(p: dict) -> str:
 _ORDER = {"LIVE": 0, "used": 1, "unknown": 2, "dead": 3}
 
 
+def check_one(it: dict) -> dict:
+    """Probe one address: native balance + tokens + verdict + detail line."""
+    p = verify.probe(it["chain"], it["addr"])
+    toks = tokens_of(it["chain"], it["addr"])
+    detail = verify.fmt_probe(it["chain"], p)
+    if toks:
+        detail += "  | tokens: " + fmt_tokens(toks)
+    if p.get("info") and "[" not in detail:      # owner / permission tag
+        ch = it["chain"]
+        tag = (eligibility.sol(p["info"]) if ch.startswith("sol")
+               else eligibility.xrp(p["info"]) if ch == "xrp"
+               else eligibility.trx(p["info"]) if ch == "trx" else "")
+        if tag:
+            detail += f"  [{tag}]"
+    return {**it, "p": p, "tokens": toks, "verdict": verdict(p, toks), "detail": detail}
+
+
 def check(text: str, pause: float = 0.15) -> list[dict]:
     rows = []
     for it in extract(text):
-        p = verify.probe(it["chain"], it["addr"])
-        rows.append({**it, "p": p, "verdict": verdict(p),
-                     "detail": verify.fmt_probe(it["chain"], p)})
+        rows.append(check_one(it))
         if pause:
             time.sleep(pause)
     # explorers throttle bursts: give the "unreachable" ones one more go
@@ -115,9 +152,13 @@ def check(text: str, pause: float = 0.15) -> list[dict]:
         if r["verdict"] == "unknown":
             time.sleep(2.0)
             p = verify.probe(r["chain"], r["addr"])
-            if p["balance"] is not None:
-                r["p"], r["verdict"] = p, verdict(p)
-                r["detail"] = verify.fmt_probe(r["chain"], p)
+            toks = r.get("tokens") or tokens_of(r["chain"], r["addr"])
+            if p["balance"] is not None or toks:
+                r["p"], r["tokens"], r["verdict"] = p, toks, verdict(p, toks)
+                detail = verify.fmt_probe(r["chain"], p)
+                if toks:
+                    detail += "  | tokens: " + fmt_tokens(toks)
+                r["detail"] = detail
     rows.sort(key=lambda r: (_ORDER[r["verdict"]], r["chain"]))
     return rows
 
