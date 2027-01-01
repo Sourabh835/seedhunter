@@ -152,9 +152,16 @@ def _trx_stats(addr: str) -> tuple[int, int | None, int | None] | None:
             d = json.load(r)
         op = (d.get("owner_permission") or {}).get("keys") or []
         ap = d.get("active_permission") or []
+        aop = op[0] if op else {}
+        oks = aop.get("keys") or []
+        aks = (ap[0].get("keys") if ap else []) or []
         info = {"address": addr,
-                "owner_key": (op[0].get("address") if op else addr),
-                "active_key": ((ap[0].get("keys") or [{}])[0].get("address") if ap else addr)}
+                "owner_key": oks[0].get("address") if len(oks) == 1 else (None if oks else addr),
+                "owner_n": len(oks) or 1,
+                "owner_threshold": aop.get("threshold", 1) or 1,
+                "active_key": aks[0].get("address") if len(aks) == 1 else (None if aks else addr),
+                "active_n": len(aks) or 1,
+                "active_threshold": (ap[0].get("threshold", 1) if ap else 1) or 1}
         return int(d.get("balance") or 0), None, None, info
     except Exception:
         return None

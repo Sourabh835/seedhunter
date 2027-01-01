@@ -45,9 +45,12 @@ def trx(info: dict | None) -> str:
     if not info:
         return "UNKNOWN"
     addr = info.get("address")
-    if info.get("owner_key") == addr and info.get("active_key") in (None, addr):
-        return "SPENDABLE"
-    return "DEGRADED(permissions changed - another key signs)"
+    if info.get("owner_key") not in (None, addr) or info.get("active_key") not in (None, addr):
+        return "DEGRADED(permissions changed - another key signs)"
+    if info.get("owner_threshold", 1) > 1 or info.get("owner_n", 1) > 1 \
+            or info.get("active_threshold", 1) > 1 or info.get("active_n", 1) > 1:
+        return "DEGRADED(multi-sig - more keys required)"
+    return "SPENDABLE"
 
 
 def utxo(_info: dict | None = None) -> str:
