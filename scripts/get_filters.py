@@ -165,19 +165,30 @@ def main() -> int:
     for fam in list(ready):
         tname = f"{fam}_tokens.npy"
         tpath = os.path.join(a.dir, tname)
+        tside = tpath + ".json"
         base = a.base.rstrip("/")
-        if os.path.exists(tpath) or not head_ok(f"{base}/{tname}"):
+        have = os.path.exists(tpath)
+        if not have and not head_ok(f"{base}/{tname}"):
             continue
-        print(f"   downloading token filter {fam} ({tname}) ...", flush=True)
         try:
-            download(f"{base}/{tname}", tpath, fam)
-            want_t = hashes.get(tname)
-            if want_t and sha256_file(tpath) != want_t:
-                print(f"   sha256 mismatch for {tname} - removed")
-                os.remove(tpath)
+            if not have:
+                print(f"   downloading token filter {fam} ({tname}) ...", flush=True)
+                download(f"{base}/{tname}", tpath, fam)
+                want_t = hashes.get(tname)
+                if want_t and sha256_file(tpath) != want_t:
+                    print(f"   sha256 mismatch for {tname} - removed")
+                    os.remove(tpath)
+                    continue
+            # Bloom.load() always reads <file>.json next to the filter: fetch it too
+            if not os.path.exists(tside) and head_ok(f"{base}/{tname}.json"):
+                download(f"{base}/{tname}.json", tside, fam)
+                print(f"   token filter meta ok: {fam}", flush=True)
+            if not os.path.exists(tside):
+                print(f"   !! token filter {fam} has no meta json - skipped")
+                os.remove(tpath) if os.path.exists(tpath) else None
         except Exception as exc:  # noqa: BLE001
             print(f"   !! token filter {fam} failed: {exc}")
-            for p in (tpath, tpath + ".part"):
+            for p in (tpath, tpath + ".part", tside, tside + ".part"):
                 if os.path.exists(p):
                     os.remove(p)
 

@@ -216,7 +216,13 @@ def cmd_run(a) -> int:
     # Silence is dangerous: resolve_chains() only keeps chains that have a
     # filter, so a chain with no filter is not derived at all. Say so out loud.
     def _fam(n: str) -> str:
-        return "ltc" if n.startswith("ltc") else "btc" if n.startswith("btc") else n
+        if n.startswith("ltc"):
+            return "ltc"
+        if n.startswith("btc"):
+            return "btc"
+        if n.startswith("sol"):
+            return "sol"
+        return n
     try:
         scope_chains = [c.name for c in core.chain_set(a.scope)]
     except Exception:

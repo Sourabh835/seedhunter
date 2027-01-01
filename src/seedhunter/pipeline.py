@@ -54,7 +54,10 @@ def _init(store_path: str, filter_paths: dict[str, str], scope: str, quiet: bool
         FILTERS[name] = Bloom.load(path)
         tpath = path.replace("_funded.npy", "_tokens.npy")
         if tpath != path and name not in TOKENS and os.path.exists(tpath):
-            TOKENS[name] = Bloom.load(tpath)
+            try:
+                TOKENS[name] = Bloom.load(tpath)
+            except Exception as exc:  # noqa: BLE001 - token filter must never kill a run
+                print(f"   !! token filter {name} not loaded: {exc}", flush=True)
     CHAINS = chains
     global _st
     _st = store_mod.Store(store_path)
