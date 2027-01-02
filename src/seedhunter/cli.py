@@ -476,10 +476,87 @@ def cmd_init(a) -> int:
 
 
 def cmd_doctor(a) -> int:
+    import platform
+    import shutil
+    import subprocess
+    import time
+    print("python:", platform.python_version(), "|", platform.platform())
+    print("cpu cores:", os.cpu_count())
+    if os.name == "nt":
+        try:
+            import ctypes
+
+            class _MS(ctypes.Structure):
+                _fields_ = [("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong),
+                            ("ullTotalPhys", ctypes.c_ulonglong), ("ullAvailPhys", ctypes.c_ulonglong),
+                            ("ullTotalPageFile", ctypes.c_ulonglong), ("ullAvailPageFile", ctypes.c_ulonglong),
+                            ("ullTotalVirtual", ctypes.c_ulonglong), ("ullAvailVirtual", ctypes.c_ulonglong),
+                            ("ullAvailExtendedVirtual", ctypes.c_ulonglong)]
+            _m = _MS()
+            _m.dwLength = ctypes.sizeof(_MS)
+            ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(_m))
+            print(f"ram: {_m.ullTotalPhys/1e9:.1f} GB total, {_m.ullAvailPhys/1e9:.1f} GB free")
+        except Exception:
+            pass
+    else:
+        try:
+            for line in open("/proc/meminfo"):
+                if line.startswith("MemTotal"):
+                    print("ram:", line.split()[1], "kB total")
+                    break
+        except Exception:
+            pass
+    try:
+        free = shutil.disk_usage(os.path.abspath(a.db)).free / 1e9
+        print(f"disk: {free:.1f} GB free")
+    except Exception:
+        pass
+    try:
+        base = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        rev = subprocess.run(["git", "-C", base, "rev-parse", "--short", "HEAD"],
+                             capture_output=True, text=True, timeout=15).stdout.strip()
+        print("code:", rev or "?")
+    except Exception:
+        pass
     print("wordlists:", {k: len(core.wordlist(k)) for k in core.WORDLIST_FILES})
-    print("filters:", discover_filters())
+    filters = discover_filters()
+    print("filters:", filters)
     print("corpus files:", corpus())
     print("db:", a.db, "exists" if os.path.exists(a.db) else "MISSING")
+
+    # ---- speed -----------------------------------------------------------------
+    ph = "abandon " * 11 + "about"
+    t = time.time()
+    for _ in range(10):
+        core.to_seed(ph)
+    t_seed = (time.time() - t) / 10 * 1000
+    chains, _paths = pipeline.resolve_chains("all", filters)
+    seed = core.to_seed(ph)
+    t_drv = 0.0
+    for c in chains:
+        t = time.time()
+        for _ in range(5):
+            c.address(c.priv(seed))
+        d = (time.time() - t) / 5 * 1000
+        t_drv += d
+        print(f"  {c.name:10} {d:6.2f} ms")
+    per = t_seed + t_drv
+    print(f"speed: PBKDF2 {t_seed:.1f} ms + {len(chains)} chains {t_drv:.1f} ms = {per:.1f} ms/phrase"
+          f" -> {1000 / max(per, 0.001):.0f} phrases/s per worker")
+    if per > 30:
+        print("  !! slow: a normal machine is 8-20 ms/phrase. Check RAM / CPU steal / antivirus.")
+    try:
+        from .bloom import Bloom
+        p0 = next(iter(filters.values()))
+        t = time.time()
+        b = Bloom.load(p0)
+        print(f"bloom load: {os.path.basename(p0)} in {time.time() - t:.2f} s, lookups/s: ", end="")
+        t = time.time()
+        for _ in range(2000):
+            _ = "test" in b
+        print(f"{2000 / max(time.time() - t, 1e-6):,.0f}")
+    except Exception as exc:  # noqa: BLE001
+        print("bloom check skipped:", exc)
     return 0
 
 

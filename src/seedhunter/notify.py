@@ -31,6 +31,23 @@ DIGEST_SECS = float(os.environ.get("ALERT_DIGEST_SECS", "900"))
 DIGEST_MAX = int(os.environ.get("ALERT_DIGEST_MAX", "12"))
 
 
+_KNOWN = None
+
+
+def _known_locked() -> set:
+    """Addresses already looked at and known to be locked (weak-corpus hits).
+    They are recorded in the DB but never pinged again."""
+    global _KNOWN
+    if _KNOWN is None:
+        path = os.path.join(BASE, "data", "known_locked.txt")
+        try:
+            _KNOWN = {l.strip() for l in open(path, encoding="utf-8") if l.strip()
+                      and not l.startswith("#")}
+        except Exception:
+            _KNOWN = set()
+    return _KNOWN
+
+
 def _digest_append(line: str) -> None:
     try:
         os.makedirs(RUNTIME, exist_ok=True)
@@ -257,13 +274,24 @@ def hit(phrase: str, address: str, chain: str, source: str = "", score: float = 
     key = f"{chain}:{address}"
     if _seen(key):
         return {"deduped": True}
-    locked = bool(status) and "SPENDABLE" not in status
-    if locked and not os.environ.get("ALERT_DEGRADED"):
-        _digest_append(f"{chain} {address} | {balance} | {status} | {phrase}")
+    if address in _known_locked():
         _mark_seen(key)
-        _log(f"hit (locked, digest) {key} [{status}] | {phrase}")
-        _digest_flush()
-        return {"digest": "locked", "status": status}
+        _log(f"hit (known locked, quiet) {key} | {phrase}")
+        return {"known_locked": True, "status": status}
+    locked = bool(status) and "SPENDABLE" not in status
+    if locked:
+        lvl = os.environ.get("ALERT_DEGRADED", "").strip()
+        if lvl not in ("1", "2"):
+            # default: only SPENDABLE wallets ping (locked ones are noise)
+            _mark_seen(key)
+            _log(f"hit (locked, quiet) {key} [{status}] | {phrase}")
+            return {"quiet": "locked", "status": status}
+        if lvl == "1":
+            _digest_append(f"{chain} {address} | {balance} | {status} | {phrase}")
+            _mark_seen(key)
+            _log(f"hit (locked, digest) {key} [{status}] | {phrase}")
+            _digest_flush()
+            return {"digest": "locked", "status": status}
     spend = "YES" if status == "SPENDABLE" else ("NO - " + status if status else "UNKNOWN")
     txt = (f"phrase: {phrase}\n"
            + (f"passphrase: {passphrase}\n" if passphrase else "")
