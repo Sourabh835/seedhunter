@@ -280,13 +280,13 @@ def hit(phrase: str, address: str, chain: str, source: str = "", score: float = 
         return {"known_locked": True, "status": status}
     locked = bool(status) and "SPENDABLE" not in status
     if locked:
-        lvl = os.environ.get("ALERT_DEGRADED", "").strip()
-        if lvl not in ("1", "2"):
-            # default: only SPENDABLE wallets ping (locked ones are noise)
+        # ALERT_DEGRADED: (default/1) digest every 15 min, 2 = instant each, 0 = quiet
+        lvl = (os.environ.get("ALERT_DEGRADED", "1") or "1").strip()
+        if lvl == "0":
             _mark_seen(key)
             _log(f"hit (locked, quiet) {key} [{status}] | {phrase}")
             return {"quiet": "locked", "status": status}
-        if lvl == "1":
+        if lvl != "2":
             _digest_append(f"{chain} {address} | {balance} | {status} | {phrase}")
             _mark_seen(key)
             _log(f"hit (locked, digest) {key} [{status}] | {phrase}")
