@@ -16,6 +16,7 @@ dependencies = [
     "coincurve==19.0.1; python_version < '3.13' or python_version >= '3.14'",
     "coincurve==21.0.0; python_version >= '3.13' and python_version < '3.14'",
     "pycryptodome",
+    "PyNaCl>=1.5",
 ]
 
 [project.scripts]

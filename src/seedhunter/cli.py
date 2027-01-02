@@ -518,6 +518,8 @@ def cmd_doctor(a) -> int:
         print("code:", rev or "?")
     except Exception:
         pass
+    print("ed25519:", "PyNaCl (fast)" if core._nacl_seed_keypair is not None
+          else "pure-python fallback (SLOW: install PyNaCl -> pip install PyNaCl)")
     print("wordlists:", {k: len(core.wordlist(k)) for k in core.WORDLIST_FILES})
     filters = discover_filters()
     print("filters:", filters)
